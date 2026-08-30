@@ -105,6 +105,11 @@ uv run pytest
 The scraper tests run against a recorded API response in `tests/fixtures/`, so
 they neither hit the network nor break when the market moves.
 
+The browser code is tested too, without a browser: `tests/frontend/` evaluates
+`app.js` under Node with a stub DOM, which catches a module that will not load
+at all, and then exercises the pure helpers at their edges. Those run as part
+of `pytest` and are skipped if node is missing.
+
 ## A note on use
 
 This is a personal, non-commercial tool. It reads public listing pages at a
