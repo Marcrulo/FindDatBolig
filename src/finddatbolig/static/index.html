@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FindDatBolig</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<aside id="filters">
+  <header class="brand">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <div>
+      <h1>FindDatBolig</h1>
+      <p class="brand-sub" id="brand-sub">Loading…</p>
+    </div>
+    <button id="collapse" class="collapse" title="Hide filters" aria-label="Hide filters"
+            aria-expanded="true">&#8249;</button>
+  </header>
+
+  <div class="filter-scroll">
+    <section class="group">
+      <label class="eyebrow" for="q">Search</label>
+      <input type="search" id="q" placeholder="Street, town or headline">
+    </section>
+
+    <section class="group">
+      <h2 class="eyebrow">Price</h2>
+      <div class="pair">
+        <input type="number" id="price_min" placeholder="From" step="100000">
+        <input type="number" id="price_max" placeholder="To" step="100000">
+      </div>
+      <div class="pair">
+        <input type="number" id="ppa_min" placeholder="kr/m² from">
+        <input type="number" id="ppa_max" placeholder="kr/m² to">
+      </div>
+      <label class="check"><input type="checkbox" id="price_drop"> Price has dropped</label>
+    </section>
+
+    <section class="group">
+      <h2 class="eyebrow">Size</h2>
+      <div class="pair">
+        <input type="number" id="area_min" placeholder="m² from">
+        <input type="number" id="area_max" placeholder="m² to">
+      </div>
+      <div class="pair">
+        <input type="number" id="lot_min" placeholder="Lot m² from">
+        <input type="number" id="lot_max" placeholder="Lot m² to">
+      </div>
+      <div class="pair">
+        <input type="number" id="rooms_min" placeholder="Rooms from" step="1">
+        <input type="number" id="rooms_max" placeholder="Rooms to" step="1">
+      </div>
+    </section>
+
+    <section class="group">
+      <h2 class="eyebrow">Distance to transit</h2>
+      <div class="slider" data-unit="m">
+        <label for="s_train_max">S-train <output id="s_train_max_out">any</output></label>
+        <input type="range" id="s_train_max" min="0" max="5000" step="100" value="0">
+      </div>
+      <div class="slider">
+        <label for="metro_max">Metro <output id="metro_max_out">any</output></label>
+        <input type="range" id="metro_max" min="0" max="5000" step="100" value="0">
+      </div>
+      <div class="slider">
+        <label for="letbane_max">Letbane <output id="letbane_max_out">any</output></label>
+        <input type="range" id="letbane_max" min="0" max="5000" step="100" value="0">
+      </div>
+      <div class="slider">
+        <label for="motorway_min">Motorway at least <output id="motorway_min_out">any</output></label>
+        <input type="range" id="motorway_min" min="0" max="10000" step="250" value="0">
+        <p class="slider-note">Away from the road, for the quiet.</p>
+      </div>
+    </section>
+
+    <section class="group">
+      <h2 class="eyebrow">Property type</h2>
+      <div id="types" class="chips"></div>
+    </section>
+
+    <section class="group">
+      <h2 class="eyebrow">Energy label</h2>
+      <div id="energy" class="chips"></div>
+    </section>
+
+    <section class="group">
+      <h2 class="eyebrow">Features</h2>
+      <label class="check"><input type="checkbox" id="balcony"> Balcony</label>
+      <label class="check"><input type="checkbox" id="elevator"> Elevator</label>
+      <label class="check"><input type="checkbox" id="terrace"> Terrace</label>
+    </section>
+
+    <section class="group">
+      <h2 class="eyebrow">Built &amp; listed</h2>
+      <div class="pair">
+        <input type="number" id="year_min" placeholder="Built after">
+        <input type="number" id="year_max" placeholder="Built before">
+      </div>
+      <div class="pair">
+        <input type="number" id="dom_min" placeholder="Days listed min">
+        <input type="number" id="dom_max" placeholder="Days listed max">
+      </div>
+      <div class="pair">
+        <input type="number" id="expense_min" placeholder="Expense kr/mo min">
+        <input type="number" id="expense_max" placeholder="Expense kr/mo max">
+      </div>
+    </section>
+
+    <section class="group">
+      <h2 class="eyebrow">Municipality</h2>
+      <div id="municipalities" class="chips scrollable"></div>
+    </section>
+  </div>
+
+  <footer class="filter-actions">
+    <button id="reset" class="ghost">Clear all</button>
+    <span id="count" class="count">—</span>
+  </footer>
+</aside>
+
+<main>
+  <div id="map"></div>
+
+  <div id="layers" class="layer-panel">
+    <h2 class="eyebrow">Lines on the map</h2>
+    <div class="bullets" id="line-bullets"></div>
+    <label class="check layer-check"><input type="checkbox" id="layer-motorway"> Motorways</label>
+    <label class="check layer-check"><input type="checkbox" id="layer-areas"> Designated housing areas</label>
+    <label class="check layer-check"><input type="checkbox" id="layer-stations" checked> Station markers</label>
+    <p class="hint">Pick a home to see the bus routes passing within
+      <select id="bus-radius">
+        <option value="300">300 m</option>
+        <option value="500" selected>500 m</option>
+        <option value="1000">1 km</option>
+      </select>
+    </p>
+    <div id="bus-result" class="bus-result" hidden></div>
+  </div>
+
+  <button id="reopen" class="reopen" hidden aria-label="Show filters">Filters &#8250;</button>
+
+  <div class="view-toggle">
+    <button id="filters-toggle" class="only-narrow">Filters</button>
+    <button id="view-map" class="active">Map</button>
+    <button id="view-table">Table</button>
+    <select id="sort">
+      <option value="price">Price, low to high</option>
+      <option value="price:desc">Price, high to low</option>
+      <option value="price_per_area">kr/m², low to high</option>
+      <option value="housing_area:desc">Largest first</option>
+      <option value="lot_area:desc">Biggest lot first</option>
+      <option value="year_built:desc">Newest built</option>
+      <option value="days_on_market">Newest listed</option>
+      <option value="dist_s_train_m">Closest to S-train</option>
+    </select>
+  </div>
+
+  <section id="table-view" hidden></section>
+</main>
+
+<aside id="detail" hidden></aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1179 @@
+{
+ "_links": {
+  "self": {
+   "href": "/cases/12dcc60d-7b75-41bd-8c99-76471dcfbed0"
+  }
+ },
+ "address": {
+  "_links": {
+   "self": {
+    "href": "/addresses/0a3f50a3-98cf-32b8-e044-0003ba298018"
+   }
+  },
+  "addressID": "0a3f50a3-98cf-32b8-e044-0003ba298018",
+  "addressType": "villa",
+  "allowNewValuationInfo": true,
+  "bfeNumbers": [
+   2092093
+  ],
+  "buildings": [
+   {
+    "bathroomCondition": "Badeværelse i enheden",
+    "buildingName": "Fritliggende enfamilieshus (parcelhus)",
+    "buildingNumber": "1",
+    "externalWallMaterial": "Mursten",
+    "heatingInstallation": "Centralvarme med én fyringsenhed",
+    "housingArea": 197,
+    "kitchenCondition": "Eget køkken med afløb",
+    "numberOfBathrooms": 2,
+    "numberOfFloors": 1,
+    "numberOfRooms": 4,
+    "numberOfToilets": 2,
+    "roofingMaterial": "Tegl",
+    "supplementaryHeating": "Ovne til fast eller flydende brændsel",
+    "toiletCondition": "Vandskyllende toilet i enheden",
+    "totalArea": 197,
+    "yearBuilt": 1955,
+    "yearRenovated": 1964
+   },
+   {
+    "buildingName": "Garage",
+    "buildingNumber": "2",
+    "externalWallMaterial": "Mursten",
+    "roofingMaterial": "Tegl",
+    "totalArea": 23,
+    "yearBuilt": 1961
+   },
+   {
+    "buildingName": "Udhus",
+    "buildingNumber": "3",
+    "externalWallMaterial": "Træ",
+    "roofingMaterial": "Tagpap med stor hældning",
+    "totalArea": 11,
+    "yearBuilt": 1955
+   }
+  ],
+  "casePrice": 10495000,
+  "city": {
+   "name": "Dragør",
+   "slug": "dragoer"
+  },
+  "cityName": "Dragør",
+  "coordinates": {
+   "lat": 55.600853,
+   "lon": 12.670193,
+   "type": "EPSG4326"
+  },
+  "daysOnMarket": {
+   "realtors": []
+  },
+  "energyLabel": "f",
+  "entryAddressID": "0a3f507b-cc04-32b8-e044-0003ba298018",
+  "gstkvhx": "01559666__79_______",
+  "hasMultipleCases": false,
+  "houseNumber": "79",
+  "isOnMarket": true,
+  "isPublic": true,
+  "latestValuation": 5400000,
+  "livingArea": 197,
+  "municipality": {
+   "churchTaxPercentage": 0.61,
+   "councilTaxPercentage": 24.8,
+   "landValueTaxLevelPerThousand": 8.1,
+   "municipalityCode": 155,
+   "name": "Dragør",
+   "numberOfSchools": 3,
+   "population": 14569,
+   "slug": "dragoer"
+  },
+  "propertyNumber": 10541,
+  "province": {
+   "name": "Byen København",
+   "provinceCode": "DK011",
+   "regionCode": 1084,
+   "slug": "byen-koebenhavn"
+  },
+  "road": {
+   "municipalityCode": 155,
+   "name": "Øresunds Alle",
+   "roadCode": 9666,
+   "roadID": "e14b66ea-fd4b-437e-b1c5-713271014e00",
+   "slug": "oeresunds-alle"
+  },
+  "roadName": "Øresunds Alle",
+  "slug": "oeresunds-alle-79-2791-dragoer-01559666__79_______",
+  "slugAddress": "oeresunds-alle-79-2791-dragoer",
+  "weightedArea": 205.5,
+  "zip": {
+   "name": "Dragør",
+   "slug": "dragoer",
+   "zipCode": 2791
+  },
+  "zipCode": 2791
+ },
+ "addressType": "villa",
+ "caseID": "12dcc60d-7b75-41bd-8c99-76471dcfbed0",
+ "caseUrl": "https://www.edc.dk/sag/?sagsnr=28904032",
+ "caseUrlFloorPlan": "https://billeder.edc.dk/edcmedia/2026/08-August/11/71424ec8-67e8-4e0b-a326-e0315c7a7b71_Size1920x1080.jpg",
+ "coordinates": {
+  "lat": 55.600853,
+  "lon": 12.670193,
+  "type": "EPSG4326"
+ },
+ "daysListed": {
+  "days": 2
+ },
+ "daysOnMarket": 2,
+ "defaultImage": {
+  "imageSources": [
+   {
+    "alt": "En murstensbygning med rødt tegltag står i en have. En terrasse med fire krukker og stole er foran huset. Haven er grøn og omkranset af buske.",
+    "size": {
+     "height": 80,
+     "width": 100
+    },
+    "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/100x80/a6f31631-39ad-430e-ac7e-19da1d8cd657.webp"
+   },
+   {
+    "alt": "En murstensbygning med rødt tegltag står i en have. En terrasse med fire krukker og stole er foran huset. Haven er grøn og omkranset af buske.",
+    "size": {
+     "height": 118,
+     "width": 143
+    },
+    "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/143x118/a6f31631-39ad-430e-ac7e-19da1d8cd657.webp"
+   },
+   {
+    "alt": "En murstensbygning med rødt tegltag står i en have. En terrasse med fire krukker og stole er foran huset. Haven er grøn og omkranset af buske.",
+    "size": {
+     "height": 200,
+     "width": 300
+    },
+    "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/300x200/a6f31631-39ad-430e-ac7e-19da1d8cd657.webp"
+   },
+   {
+    "alt": "En murstensbygning med rødt tegltag står i en have. En terrasse med fire krukker og stole er foran huset. Haven er grøn og omkranset af buske.",
+    "size": {
+     "height": 400,
+     "width": 600
+    },
+    "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/600x400/a6f31631-39ad-430e-ac7e-19da1d8cd657.webp"
+   },
+   {
+    "alt": "En murstensbygning med rødt tegltag står i en have. En terrasse med fire krukker og stole er foran huset. Haven er grøn og omkranset af buske.",
+    "size": {
+     "height": 600,
+     "width": 600
+    },
+    "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/600x600/a6f31631-39ad-430e-ac7e-19da1d8cd657.webp"
+   },
+   {
+    "alt": "En murstensbygning med rødt tegltag står i en have. En terrasse med fire krukker og stole er foran huset. Haven er grøn og omkranset af buske.",
+    "size": {
+     "height": 960,
+     "width": 1440
+    },
+    "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/1440x960/a6f31631-39ad-430e-ac7e-19da1d8cd657.webp"
+   }
+  ]
+ },
+ "descriptionBody": "Åbent hus med tilmeldingskrav 30/8 - klik på billede - \r\rVelkommen til Øresunds Allé 79 – En stor villa på hele 197 m2 i ét plan med en rigtig god beliggenhed i det charmerende og eftertragtede Dragør.\r \rHer får du en bolig med en rigtig god planløsning, et stort boligareal på en dejlig solrig grund.\r\rMed boligens 197 m2 samlet i ét plan får du et godt udgangspunkt for at skabe et hjem, der passer til familiens ønsker og behov. Den gode planløsning giver mulighed for at sætte sit eget præg på boligen og indrette den efter egne ønsker. I dag har man 3 store værelser, hvoraf de to tidligere har været 4 børneværelser, så man havde 5 soveværelser i alt.\r \rGrunden har gode solforhold og giver mulighed for at nyde udelivet med familien både med morgenterrasse, samt eftermiddags- og aftenterrasse i en privat og aflukket have. Derudover er der skure samt en hyggelig ældre muret garage, der i dag bruges til opbevaring/skur. \r\rØresunds Allé har en rigtig god beliggenhed i Dragør på Strandsiden, hvor du er tæt på vandet, nature, stier -og havnen. Samtidig er du tæt på dagligvarebutikker, skoler, institutioner, frisør, caféer og indkøb, hvilket gør hverdagen nem. \r \rHer får du en attraktiv placering for familien, der ønsker at bo i det hyggelige Dragør med vandet og havnen tæt på. I får en meget charmerende grund med privatliv, træer og buske. En mulighedsrig villa, hvor enten renovering eller opførelse af et nyt hus er oplagt - Et godt udgangspunkt for familien, der drømmer om at skabe deres eget hjem i det hyggelige Dragør.\r\r\r\r\r\r\rNår du køber en bolig gennem EDC, har du mulighed for at få en gratis flytteforsikring. Ønsker du denne, skal du sende en mail med \"Ja tak\" til flytteforsikring@gjensidige.dk ",
+ "descriptionTitle": "Solrig og privat have med gamle træer og buske",
+ "distinction": "real_estate",
+ "energyLabel": "f",
+ "floorPlanImages": [
+  {
+   "imageSources": [
+    {
+     "size": {
+      "height": 400,
+      "width": 600
+     },
+     "url": "https://images.boligsiden.dk/images/floor_plan_case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/600x400/cb6e431b-25fc-4b85-b7bb-f919ae6f0aba.webp"
+    },
+    {
+     "size": {
+      "height": 960,
+      "width": 1440
+     },
+     "url": "https://images.boligsiden.dk/images/floor_plan_case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/1440x960/cb6e431b-25fc-4b85-b7bb-f919ae6f0aba.webp"
+    }
+   ]
+  }
+ ],
+ "hasBalcony": false,
+ "hasElevator": false,
+ "hasTerrace": false,
+ "highlighted": false,
+ "housingArea": 197,
+ "images": [
+  {
+   "imageSources": [
+    {
+     "alt": "En murstensbygning med rødt tegltag står i en have. En terrasse med fire krukker og stole er foran huset. Haven er grøn og omkranset af buske.",
+     "size": {
+      "height": 80,
+      "width": 100
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/100x80/a6f31631-39ad-430e-ac7e-19da1d8cd657.webp"
+    },
+    {
+     "alt": "En murstensbygning med rødt tegltag står i en have. En terrasse med fire krukker og stole er foran huset. Haven er grøn og omkranset af buske.",
+     "size": {
+      "height": 118,
+      "width": 143
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/143x118/a6f31631-39ad-430e-ac7e-19da1d8cd657.webp"
+    },
+    {
+     "alt": "En murstensbygning med rødt tegltag står i en have. En terrasse med fire krukker og stole er foran huset. Haven er grøn og omkranset af buske.",
+     "size": {
+      "height": 200,
+      "width": 300
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/300x200/a6f31631-39ad-430e-ac7e-19da1d8cd657.webp"
+    },
+    {
+     "alt": "En murstensbygning med rødt tegltag står i en have. En terrasse med fire krukker og stole er foran huset. Haven er grøn og omkranset af buske.",
+     "size": {
+      "height": 400,
+      "width": 600
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/600x400/a6f31631-39ad-430e-ac7e-19da1d8cd657.webp"
+    },
+    {
+     "alt": "En murstensbygning med rødt tegltag står i en have. En terrasse med fire krukker og stole er foran huset. Haven er grøn og omkranset af buske.",
+     "size": {
+      "height": 600,
+      "width": 600
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/600x600/a6f31631-39ad-430e-ac7e-19da1d8cd657.webp"
+    },
+    {
+     "alt": "En murstensbygning med rødt tegltag står i en have. En terrasse med fire krukker og stole er foran huset. Haven er grøn og omkranset af buske.",
+     "size": {
+      "height": 960,
+      "width": 1440
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/1440x960/a6f31631-39ad-430e-ac7e-19da1d8cd657.webp"
+    }
+   ]
+  },
+  {
+   "imageSources": [
+    {
+     "alt": "Et enfamiliehus med rødt tegltag og gul murstensfacade står omkranset af en grøn have. Huset har store vinduer, og der er en hæk og en mur i baggrunden.",
+     "size": {
+      "height": 80,
+      "width": 100
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/100x80/6c3f44a7-93b2-41a8-97d2-fed14411d16c.webp"
+    },
+    {
+     "alt": "Et enfamiliehus med rødt tegltag og gul murstensfacade står omkranset af en grøn have. Huset har store vinduer, og der er en hæk og en mur i baggrunden.",
+     "size": {
+      "height": 118,
+      "width": 143
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/143x118/6c3f44a7-93b2-41a8-97d2-fed14411d16c.webp"
+    },
+    {
+     "alt": "Et enfamiliehus med rødt tegltag og gul murstensfacade står omkranset af en grøn have. Huset har store vinduer, og der er en hæk og en mur i baggrunden.",
+     "size": {
+      "height": 200,
+      "width": 300
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/300x200/6c3f44a7-93b2-41a8-97d2-fed14411d16c.webp"
+    },
+    {
+     "alt": "Et enfamiliehus med rødt tegltag og gul murstensfacade står omkranset af en grøn have. Huset har store vinduer, og der er en hæk og en mur i baggrunden.",
+     "size": {
+      "height": 400,
+      "width": 600
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/600x400/6c3f44a7-93b2-41a8-97d2-fed14411d16c.webp"
+    },
+    {
+     "alt": "Et enfamiliehus med rødt tegltag og gul murstensfacade står omkranset af en grøn have. Huset har store vinduer, og der er en hæk og en mur i baggrunden.",
+     "size": {
+      "height": 600,
+      "width": 600
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/600x600/6c3f44a7-93b2-41a8-97d2-fed14411d16c.webp"
+    },
+    {
+     "alt": "Et enfamiliehus med rødt tegltag og gul murstensfacade står omkranset af en grøn have. Huset har store vinduer, og der er en hæk og en mur i baggrunden.",
+     "size": {
+      "height": 960,
+      "width": 1440
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/1440x960/6c3f44a7-93b2-41a8-97d2-fed14411d16c.webp"
+    }
+   ]
+  },
+  {
+   "imageSources": [
+    {
+     "alt": "Røde og sorte huse med tage omgivet af grønne buske og træer. En klar blå himmel med få hvide skyer ses i baggrunden.",
+     "size": {
+      "height": 80,
+      "width": 100
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/100x80/883dcc05-c617-4a1d-86b1-cf7e69431d9e.webp"
+    },
+    {
+     "alt": "Røde og sorte huse med tage omgivet af grønne buske og træer. En klar blå himmel med få hvide skyer ses i baggrunden.",
+     "size": {
+      "height": 118,
+      "width": 143
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/143x118/883dcc05-c617-4a1d-86b1-cf7e69431d9e.webp"
+    },
+    {
+     "alt": "Røde og sorte huse med tage omgivet af grønne buske og træer. En klar blå himmel med få hvide skyer ses i baggrunden.",
+     "size": {
+      "height": 200,
+      "width": 300
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/300x200/883dcc05-c617-4a1d-86b1-cf7e69431d9e.webp"
+    },
+    {
+     "alt": "Røde og sorte huse med tage omgivet af grønne buske og træer. En klar blå himmel med få hvide skyer ses i baggrunden.",
+     "size": {
+      "height": 400,
+      "width": 600
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/600x400/883dcc05-c617-4a1d-86b1-cf7e69431d9e.webp"
+    },
+    {
+     "alt": "Røde og sorte huse med tage omgivet af grønne buske og træer. En klar blå himmel med få hvide skyer ses i baggrunden.",
+     "size": {
+      "height": 600,
+      "width": 600
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/600x600/883dcc05-c617-4a1d-86b1-cf7e69431d9e.webp"
+    },
+    {
+     "alt": "Røde og sorte huse med tage omgivet af grønne buske og træer. En klar blå himmel med få hvide skyer ses i baggrunden.",
+     "size": {
+      "height": 960,
+      "width": 1440
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/1440x960/883dcc05-c617-4a1d-86b1-cf7e69431d9e.webp"
+    }
+   ]
+  },
+  {
+   "imageSources": [
+    {
+     "alt": "En lang træbro strækker sig ud i roligt vand med få mennesker og en båd; i baggrunden ses en stor bro, mens græs vokser i forgrunden under en blå himmel.",
+     "size": {
+      "height": 80,
+      "width": 100
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/100x80/c0419f1a-4d63-48c4-924b-24f07f841135.webp"
+    },
+    {
+     "alt": "En lang træbro strækker sig ud i roligt vand med få mennesker og en båd; i baggrunden ses en stor bro, mens græs vokser i forgrunden under en blå himmel.",
+     "size": {
+      "height": 118,
+      "width": 143
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/143x118/c0419f1a-4d63-48c4-924b-24f07f841135.webp"
+    },
+    {
+     "alt": "En lang træbro strækker sig ud i roligt vand med få mennesker og en båd; i baggrunden ses en stor bro, mens græs vokser i forgrunden under en blå himmel.",
+     "size": {
+      "height": 200,
+      "width": 300
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/300x200/c0419f1a-4d63-48c4-924b-24f07f841135.webp"
+    },
+    {
+     "alt": "En lang træbro strækker sig ud i roligt vand med få mennesker og en båd; i baggrunden ses en stor bro, mens græs vokser i forgrunden under en blå himmel.",
+     "size": {
+      "height": 400,
+      "width": 600
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/600x400/c0419f1a-4d63-48c4-924b-24f07f841135.webp"
+    },
+    {
+     "alt": "En lang træbro strækker sig ud i roligt vand med få mennesker og en båd; i baggrunden ses en stor bro, mens græs vokser i forgrunden under en blå himmel.",
+     "size": {
+      "height": 600,
+      "width": 600
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/600x600/c0419f1a-4d63-48c4-924b-24f07f841135.webp"
+    },
+    {
+     "alt": "En lang træbro strækker sig ud i roligt vand med få mennesker og en båd; i baggrunden ses en stor bro, mens græs vokser i forgrunden under en blå himmel.",
+     "size": {
+      "height": 960,
+      "width": 1440
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/1440x960/c0419f1a-4d63-48c4-924b-24f07f841135.webp"
+    }
+   ]
+  },
+  {
+   "imageSources": [
+    {
+     "alt": "En entre med en sofabænk og grønne planter ved siden af gulv-til-loft-vinduer, som vender ud mod en terrasse med have. Køkkenet er synligt gennem en åbning.",
+     "size": {
+      "height": 80,
+      "width": 100
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/100x80/30ab9f67-1d1a-4c77-81b6-78b399cdf204.webp"
+    },
+    {
+     "alt": "En entre med en sofabænk og grønne planter ved siden af gulv-til-loft-vinduer, som vender ud mod en terrasse med have. Køkkenet er synligt gennem en åbning.",
+     "size": {
+      "height": 118,
+      "width": 143
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/143x118/30ab9f67-1d1a-4c77-81b6-78b399cdf204.webp"
+    },
+    {
+     "alt": "En entre med en sofabænk og grønne planter ved siden af gulv-til-loft-vinduer, som vender ud mod en terrasse med have. Køkkenet er synligt gennem en åbning.",
+     "size": {
+      "height": 200,
+      "width": 300
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/300x200/30ab9f67-1d1a-4c77-81b6-78b399cdf204.webp"
+    },
+    {
+     "alt": "En entre med en sofabænk og grønne planter ved siden af gulv-til-loft-vinduer, som vender ud mod en terrasse med have. Køkkenet er synligt gennem en åbning.",
+     "size": {
+      "height": 400,
+      "width": 600
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/600x400/30ab9f67-1d1a-4c77-81b6-78b399cdf204.webp"
+    },
+    {
+     "alt": "En entre med en sofabænk og grønne planter ved siden af gulv-til-loft-vinduer, som vender ud mod en terrasse med have. Køkkenet er synligt gennem en åbning.",
+     "size": {
+      "height": 600,
+      "width": 600
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/600x600/30ab9f67-1d1a-4c77-81b6-78b399cdf204.webp"
+    },
+    {
+     "alt": "En entre med en sofabænk og grønne planter ved siden af gulv-til-loft-vinduer, som vender ud mod en terrasse med have. Køkkenet er synligt gennem en åbning.",
+     "size": {
+      "height": 960,
+      "width": 1440
+     },
+     "url": "https://images.boligsiden.dk/images/case/12dcc60d-7b75-41bd-8c99-76471dcfbed0/1440x960/30ab9f67-1d1a-4c77-81b6-78b399cdf204.webp"
+    }
+   ]
+  }
+ ],
+ "label": "new_on_boligsiden",
+ "lotArea": 786,
+ "monthlyExpense": 7578,
+ "nextOpenHouse": {
+  "date": "2026-08-30T09:45:00Z",
+  "duration": 30,
+  "signUp": true,
+  "signUpUrl": "http://www.edc.dk/28904032?aid=593d5671-d678-4e3e-8e14-12bc6d1f4629"
+ },
+ "numberOfBathrooms": 2,
+ "numberOfFloors": 1,
+ "numberOfRooms": 4,
+ "numberOfToilets": 2,
+ "perAreaPrice": 51071,
+ "priceCash": 10495000,
+ "priceChangePercentage": 0,
+ "providerCaseID": "28904032",
+ "realEstate": {
+  "downPayment": 525000,
+  "grossMortgage": 56557,
+  "netMortgage": 45810
+ },
+ "realtor": {
+  "_links": {
+   "self": {
+    "href": "/realtors/f644bce0-4322-41e2-af45-ccecbac8b2e1"
+   }
+  },
+  "address": {
+   "city": {
+    "name": "København S",
+    "slug": "koebenhavn-s"
+   },
+   "municipality": {
+    "municipalityCode": 101,
+    "name": "København",
+    "slug": "koebenhavn"
+   }
+  },
+  "associationOfDanishRealtorsMember": true,
+  "associationOfEloMember": false,
+  "broadcast": {
+   "percentage": 93.94,
+   "target": 80
+  },
+  "caseCounts": {
+   "cooperative": 0,
+   "realEstate": 20,
+   "rental": 0
+  },
+  "contactInformation": {
+   "cityName": "København S",
+   "cvr": "39777347",
+   "email": "289@edc.dk",
+   "floor": "st",
+   "houseNumber": "2",
+   "phone": "32550001",
+   "roadName": "Sundbyvester Plads",
+   "zipCode": 2300
+  },
+  "createdAt": "2007-01-03",
+  "descriptionBody": "EDC Poul Erik Bech er Danmarks største og eneste landsdækkende mæglervirksomhed med flere end 80 butikker fordelt over hele landet - alene på Amager har vi 3 butikker. Det giver os en stor kon-taktflade samt daglig kontakt med mange potentielle købere i hele landet, og det gør en forskel for dit salg. Vi kender nemlig købernes aktuelle ønsker, behov og situation, og det giver os et ekstra godt udgangspunkt for, at finde den rigtige køber, som ofte bor uden for Amager.\r\n\r\nHos os finder du et professionelt team af mæglere med et stort lokalkendskab om Amagers ejendomsmarked og et personligt engagement, og det gør en forskel for dit salg. Vi står altid klar til at hjælpe, uanset om du skal købe, sælge eller måske begge dele. \r\n\r\nPoul Erik Bech Fonden\r\nDet er ikke kun ejendomme på Amager, der har en særlig plads i vores hjerte. Bag os er Poul Erik Bech Fonden, som, via overskuddet fra mæglervirksomheden, støtter foreninger, hvor frivillige ildsjæle brænder for at gøre en forskel for andre. Læs mere på: poulerikbechfonden.dk\r\n",
+  "distinction": "realtor",
+  "image": {
+   "imageSources": [
+    {
+     "size": {
+      "height": 960,
+      "width": 1440
+     },
+     "url": "https://images.boligsiden.dk/images/realtor_image/f644bce0-4322-41e2-af45-ccecbac8b2e1/1440x960/fa4a13f7-fe85-4cd7-99e8-db74f24a91af.webp"
+    }
+   ]
+  },
+  "isNew": false,
+  "name": "EDC Poul Erik Bech Sundbyvester Plads",
+  "numberOfEmployees": 7,
+  "numberOfRealtors": 3,
+  "preferred": true,
+  "rating": {
+   "buyer": {
+    "basis": 5,
+    "score": 6.8,
+    "state": "valid"
+   },
+   "seller": {
+    "basis": 11,
+    "score": 8.91,
+    "state": "valid"
+   }
+  },
+  "ratings": {
+   "buyer": {
+    "questions": [
+     {
+      "scores": {
+       "province": {
+        "basis": 790,
+        "score": 8.18
+       },
+       "realtor": {
+        "basis": 4,
+        "score": 7,
+        "state": "valid"
+       }
+      },
+      "text": "I hvilken grad var salgsmaterialet (salgsopstilling, præsentation på nettet mv.) dækkende for boligen?"
+     },
+     {
+      "scores": {
+       "province": {
+        "basis": 829,
+        "score": 8.08
+       },
+       "realtor": {
+        "basis": 5,
+        "score": 6.8,
+        "state": "valid"
+       }
+      },
+      "text": "I hvilken grad havde ejendomsmægleren et godt kendskab til boligen?"
+     },
+     {
+      "scores": {
+       "province": {
+        "basis": 825,
+        "score": 8.7
+       },
+       "realtor": {
+        "basis": 5,
+        "score": 7.6,
+        "state": "valid"
+       }
+      },
+      "text": "Hvor tilfreds eller utilfreds var du med fremvisningen/fremvisningerne af boligen?"
+     },
+     {
+      "scores": {
+       "province": {
+        "basis": 828,
+        "score": 8.22
+       },
+       "realtor": {
+        "basis": 5,
+        "score": 6.8,
+        "state": "valid"
+       }
+      },
+      "text": "Hvor tilfreds eller utilfreds var du med ejendomsmæglerens information om processen i forbindelse med købsaftalens indgåelse?"
+     },
+     {
+      "scores": {
+       "province": {
+        "basis": 830,
+        "score": 8.25
+       },
+       "realtor": {
+        "basis": 5,
+        "score": 6.8,
+        "state": "valid"
+       }
+      },
+      "text": "Ud fra dine samlede erfaringer, hvor tilfreds er du så alt i alt med mæglerforretningen?"
+     },
+     {
+      "scores": {
+       "province": {
+        "basis": 803,
+        "score": 8.21
+       },
+       "realtor": {
+        "basis": 5,
+        "score": 6.8,
+        "state": "valid"
+       }
+      },
+      "text": "Vil du anbefale mæglerforretningen til andre?"
+     }
+    ]
+   },
+   "seller": {
+    "questions": [
+     {
+      "scores": {
+       "province": {
+        "basis": 2176,
+        "score": 9.32
+       },
+       "realtor": {
+        "basis": 11,
+        "score": 8.27,
+        "state": "valid"
+       }
+      },
+      "text": "Hvor tilfreds eller utilfreds var du med rådgivningen i forbindelse med prisfastsættelsen på boligen?"
+     },
+     {
+      "scores": {
+       "province": {
+        "basis": 2158,
+        "score": 9.25
+       },
+       "realtor": {
+        "basis": 11,
+        "score": 8.18,
+        "state": "valid"
+       }
+      },
+      "text": "Hvor tilfreds eller utilfreds var du med, hvordan du blev informeret om, hvor lang tid det ville tage at sælge boligen?"
+     },
+     {
+      "scores": {
+       "province": {
+        "basis": 2164,
+        "score": 9.14
+       },
+       "realtor": {
+        "basis": 11,
+        "score": 8.09,
+        "state": "valid"
+       }
+      },
+      "text": "Hvor tilfreds eller utilfreds var du med gennemgangen af de handelsdokumenter (formidlingsaftale, købsaftale, salgsprovenu), som ejendomsmægleren udarbejdede i forbindelse med salget af boligen?"
+     },
+     {
+      "scores": {
+       "province": {
+        "basis": 2110,
+        "score": 9.26
+       },
+       "realtor": {
+        "basis": 11,
+        "score": 8,
+        "state": "valid"
+       }
+      },
+      "text": "Hvor tilfreds eller utilfreds var du med den aftalte markedsføring af boligen?"
+     },
+     {
+      "scores": {
+       "province": {
+        "basis": 2178,
+        "score": 9.32
+       },
+       "realtor": {
+        "basis": 11,
+        "score": 8.64,
+        "state": "valid"
+       }
+      },
+      "text": "Hvor tilfreds eller utilfreds var du med den løbende orientering under salgsforløbet?"
+     },
+     {
+      "scores": {
+       "province": {
+        "basis": 2160,
+        "score": 9.35
+       },
+       "realtor": {
+        "basis": 10,
+        "score": 8.1,
+        "state": "valid"
+       }
+      },
+      "text": "Hvor tilfreds eller utilfreds var du med ejendomsmæglerens rådgivning i forbindelse med den afsluttende forhandling?"
+     },
+     {
+      "scores": {
+       "province": {
+        "basis": 2137,
+        "score": 9.01
+       },
+       "realtor": {
+        "basis": 11,
+        "score": 8.18,
+        "state": "valid"
+       }
+      },
+      "text": "I hvilken grad forklarede ejendomsmægleren sammensætningen af salgsomkostningerne (salær, offentlige omkostninger, osv.) ved handlen?"
+     },
+     {
+      "scores": {
+       "province": {
+        "basis": 2137,
+        "score": 8.81
+       },
+       "realtor": {
+        "basis": 10,
+        "score": 7.3,
+        "state": "valid"
+       }
+      },
+      "text": "I hvilken grad var prisen på ejendomsmæglerens ydelse passende?"
+     },
+     {
+      "scores": {
+       "province": {
+        "basis": 2179,
+        "score": 9.45
+       },
+       "realtor": {
+        "basis": 11,
+        "score": 8.73,
+        "state": "valid"
+       }
+      },
+      "text": "Ud fra dine samlede erfaringer, hvor tilfreds er du så alt i alt med mæglerforretningen?"
+     },
+     {
+      "scores": {
+       "province": {
+        "basis": 2170,
+        "score": 9.57
+       },
+       "realtor": {
+        "basis": 11,
+        "score": 8.91,
+        "state": "valid"
+       }
+      },
+      "text": "Vil du anbefale mæglerforretningen til andre?"
+     }
+    ]
+   }
+  },
+  "realtorBranch": {
+   "distinction": "realtor_chain",
+   "logo": {
+    "imageSources": [
+     {
+      "size": {
+       "height": 40,
+       "width": 60
+      },
+      "url": "https://images.boligsiden.dk/images/realtor_branch/e41ed743-f5a5-44ed-9d42-073e35132534/60x40/8096bed9-4bca-4a4f-b46c-323f7748627b.gif"
+     }
+    ]
+   },
+   "name": "EDC",
+   "realtorBranchID": "e41ed743-f5a5-44ed-9d42-073e35132534"
+  },
+  "realtorID": "f644bce0-4322-41e2-af45-ccecbac8b2e1",
+  "salesPercentages": {
+   "all": [
+    {
+     "addressType": "condo",
+     "salesPercentage": 80
+    },
+    {
+     "addressType": "terraced house",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "villa",
+     "salesPercentage": 91.67
+    },
+    {
+     "addressType": "cooperative",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "holiday house",
+     "salesPercentage": 0
+    },
+    {
+     "addressType": "villa apartment",
+     "salesPercentage": 85.71
+    },
+    {
+     "salesPercentage": 88.89
+    }
+   ],
+   "city": [
+    {
+     "locationName": "Kastrup",
+     "locationType": "city",
+     "salesPercentage": 81.25
+    },
+    {
+     "locationName": "København S",
+     "locationType": "city",
+     "salesPercentage": 91.49
+    },
+    {
+     "addressType": "holiday house",
+     "locationName": "København S",
+     "locationType": "city",
+     "salesPercentage": 0
+    },
+    {
+     "addressType": "terraced house",
+     "locationName": "Dragør",
+     "locationType": "city",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "villa",
+     "locationName": "Dragør",
+     "locationType": "city",
+     "salesPercentage": 83.33
+    },
+    {
+     "addressType": "holiday house",
+     "locationName": "Kastrup",
+     "locationType": "city",
+     "salesPercentage": 0
+    },
+    {
+     "addressType": "terraced house",
+     "locationName": "Kastrup",
+     "locationType": "city",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "villa",
+     "locationName": "Kastrup",
+     "locationType": "city",
+     "salesPercentage": 90.91
+    },
+    {
+     "addressType": "condo",
+     "locationName": "København S",
+     "locationType": "city",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "cooperative",
+     "locationName": "København S",
+     "locationType": "city",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "terraced house",
+     "locationName": "København S",
+     "locationType": "city",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "villa apartment",
+     "locationName": "København S",
+     "locationType": "city",
+     "salesPercentage": 85.71
+    },
+    {
+     "addressType": "condo",
+     "locationName": "Kastrup",
+     "locationType": "city",
+     "salesPercentage": 66.67
+    },
+    {
+     "locationName": "Dragør",
+     "locationType": "city",
+     "salesPercentage": 88.89
+    },
+    {
+     "addressType": "villa",
+     "locationName": "København S",
+     "locationType": "city",
+     "salesPercentage": 93.55
+    }
+   ],
+   "municipality": [
+    {
+     "locationName": "Dragør",
+     "locationType": "municipality",
+     "salesPercentage": 85.71
+    },
+    {
+     "locationName": "København",
+     "locationType": "municipality",
+     "salesPercentage": 91.49
+    },
+    {
+     "addressType": "holiday house",
+     "locationName": "København",
+     "locationType": "municipality",
+     "salesPercentage": 0
+    },
+    {
+     "addressType": "terraced house",
+     "locationName": "Dragør",
+     "locationType": "municipality",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "villa",
+     "locationName": "Dragør",
+     "locationType": "municipality",
+     "salesPercentage": 75
+    },
+    {
+     "addressType": "condo",
+     "locationName": "København",
+     "locationType": "municipality",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "cooperative",
+     "locationName": "København",
+     "locationType": "municipality",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "terraced house",
+     "locationName": "København",
+     "locationType": "municipality",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "villa apartment",
+     "locationName": "København",
+     "locationType": "municipality",
+     "salesPercentage": 85.71
+    },
+    {
+     "addressType": "holiday house",
+     "locationName": "Tårnby",
+     "locationType": "municipality",
+     "salesPercentage": 0
+    },
+    {
+     "addressType": "terraced house",
+     "locationName": "Tårnby",
+     "locationType": "municipality",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "villa",
+     "locationName": "Tårnby",
+     "locationType": "municipality",
+     "salesPercentage": 92.31
+    },
+    {
+     "addressType": "condo",
+     "locationName": "Tårnby",
+     "locationType": "municipality",
+     "salesPercentage": 66.67
+    },
+    {
+     "addressType": "villa",
+     "locationName": "København",
+     "locationType": "municipality",
+     "salesPercentage": 93.55
+    },
+    {
+     "locationName": "Tårnby",
+     "locationType": "municipality",
+     "salesPercentage": 83.33
+    }
+   ],
+   "province": [
+    {
+     "addressType": "villa",
+     "locationName": "Byen København",
+     "locationType": "province",
+     "salesPercentage": 91.67
+    },
+    {
+     "addressType": "cooperative",
+     "locationName": "Byen København",
+     "locationType": "province",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "terraced house",
+     "locationName": "Byen København",
+     "locationType": "province",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "villa apartment",
+     "locationName": "Byen København",
+     "locationType": "province",
+     "salesPercentage": 85.71
+    },
+    {
+     "addressType": "condo",
+     "locationName": "Byen København",
+     "locationType": "province",
+     "salesPercentage": 80
+    },
+    {
+     "locationName": "Byen København",
+     "locationType": "province",
+     "salesPercentage": 88.89
+    },
+    {
+     "addressType": "holiday house",
+     "locationName": "Byen København",
+     "locationType": "province",
+     "salesPercentage": 0
+    }
+   ],
+   "zip_code": [
+    {
+     "locationName": "2300",
+     "locationType": "zip_code",
+     "salesPercentage": 91.49
+    },
+    {
+     "locationName": "2791",
+     "locationType": "zip_code",
+     "salesPercentage": 88.89
+    },
+    {
+     "addressType": "holiday house",
+     "locationName": "2300",
+     "locationType": "zip_code",
+     "salesPercentage": 0
+    },
+    {
+     "addressType": "condo",
+     "locationName": "2300",
+     "locationType": "zip_code",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "cooperative",
+     "locationName": "2300",
+     "locationType": "zip_code",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "terraced house",
+     "locationName": "2300",
+     "locationType": "zip_code",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "villa apartment",
+     "locationName": "2300",
+     "locationType": "zip_code",
+     "salesPercentage": 85.71
+    },
+    {
+     "addressType": "holiday house",
+     "locationName": "2770",
+     "locationType": "zip_code",
+     "salesPercentage": 0
+    },
+    {
+     "addressType": "terraced house",
+     "locationName": "2770",
+     "locationType": "zip_code",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "villa",
+     "locationName": "2770",
+     "locationType": "zip_code",
+     "salesPercentage": 90.91
+    },
+    {
+     "addressType": "terraced house",
+     "locationName": "2791",
+     "locationType": "zip_code",
+     "salesPercentage": 100
+    },
+    {
+     "addressType": "villa",
+     "locationName": "2791",
+     "locationType": "zip_code",
+     "salesPercentage": 83.33
+    },
+    {
+     "addressType": "condo",
+     "locationName": "2770",
+     "locationType": "zip_code",
+     "salesPercentage": 66.67
+    },
+    {
+     "addressType": "villa",
+     "locationName": "2300",
+     "locationType": "zip_code",
+     "salesPercentage": 93.55
+    },
+    {
+     "locationName": "2770",
+     "locationType": "zip_code",
+     "salesPercentage": 81.25
+    }
+   ]
+  },
+  "slug": "edc-poul-erik-bech-sundbyvester-plads-sundbyvester-plads-2-2300-koebenhavn-s-f644bce0432241e2af45ccecbac8b2e1",
+  "url": "https://www.edc.dk/ejendomsmaegler/koebenhavn-s/poul-erik-bech/sundbyvesterplads-2"
+ },
+ "slug": "oeresunds-alle-79-2791-dragoer-01559666__79_______",
+ "slugAddress": "oeresunds-alle-79-2791-dragoer",
+ "status": "open",
+ "timeOnMarket": {
+  "current": {
+   "days": 2
+  },
+  "total": {
+   "days": 2,
+   "realtors": [
+    {
+     "days": 2,
+     "realtorId": "f644bce0-4322-41e2-af45-ccecbac8b2e1",
+     "realtorName": "EDC Poul Erik Bech Sundbyvester Plads"
+    }
+   ]
+  }
+ },
+ "utilitiesConnectionFee": {
+  "includedInPrice": null
+ },
+ "weightedArea": 205.5,
+ "yearBuilt": 1955
+}

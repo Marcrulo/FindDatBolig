@@ -1,0 +1,99 @@
+"""Command line entry point: `uv run fdb <command>`."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from . import distances, geo, ingest
+from .config import DATA_DIR, MUNICIPALITIES
+from .db import connect
+
+
+def cmd_ingest(args) -> int:
+    conn = connect()
+    print(f"Scraping {len(args.municipalities or MUNICIPALITIES)} municipalities...")
+    totals = ingest.run(conn, args.municipalities)
+    print(f"{totals['new']} new, {totals['updated']} updated, {totals['skipped']} skipped")
+    if not args.skip_distances:
+        print("Recomputing transit distances...")
+        print(f"{distances.update_all(conn)} listings updated")
+    conn.close()
+    return 0
+
+
+def cmd_geo(args) -> int:
+    conn = connect()
+    if args.refresh:
+        for f in (DATA_DIR / "overpass-cache").glob("*.json"):
+            f.unlink()
+    print("Fetching map layers from OpenStreetMap (this takes a few minutes)...")
+    geo.run(conn, skip_motorways=args.skip_motorways)
+    conn.close()
+    return 0
+
+
+def cmd_distances(args) -> int:
+    conn = connect()
+    print(f"{distances.update_all(conn)} listings updated")
+    conn.close()
+    return 0
+
+
+def cmd_serve(args) -> int:
+    import uvicorn
+
+    uvicorn.run("finddatbolig.web:app", host=args.host, port=args.port, reload=args.reload)
+    return 0
+
+
+def cmd_status(args) -> int:
+    conn = connect()
+    total = conn.execute("SELECT COUNT(*) FROM listings").fetchone()[0]
+    stations = conn.execute("SELECT COUNT(*) FROM stations").fetchone()[0]
+    updated = conn.execute("SELECT MAX(last_seen_at) FROM listings").fetchone()[0]
+    print(f"listings: {total}\nstations: {stations}\nlast scrape: {updated}")
+    conn.close()
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="fdb", description="FindDatBolig")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("ingest", help="scrape listings from Boligsiden")
+    p.add_argument("municipalities", nargs="*", help="slugs; defaults to all configured")
+    p.add_argument("--skip-distances", action="store_true")
+    p.set_defaults(func=cmd_ingest)
+
+    p = sub.add_parser("geo", help="rebuild map layers from OpenStreetMap")
+    p.add_argument(
+        "--refresh",
+        action="store_true",
+        help="discard the cached Overpass responses and download again",
+    )
+    p.add_argument(
+        "--skip-motorways",
+        action="store_true",
+        help="build only the transit layers, which need no Overpass access",
+    )
+    p.set_defaults(func=cmd_geo)
+
+    p = sub.add_parser("distances", help="recompute transit proximity only")
+    p.set_defaults(func=cmd_distances)
+
+    p = sub.add_parser("serve", help="run the local web app")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--reload", action="store_true")
+    p.set_defaults(func=cmd_serve)
+
+    p = sub.add_parser("status", help="what is currently in the database")
+    p.set_defaults(func=cmd_status)
+
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,141 @@
+"""The filter API, against a small hand-built database."""
+
+from contextlib import contextmanager
+
+import pytest
+from fastapi.testclient import TestClient
+
+from finddatbolig import web
+
+ROWS = [
+    # case_id, address, price, area, rooms, year, energy, type, muni,
+    # metres to the S-train, to the Metro, to a motorway, balcony
+    ("a", "Nær stationen 1", 3_000_000, 80, 3, 1950, "C", "condo", "koebenhavn", 200, 9000, 300, 1),
+    ("b", "Langt ude 2", 6_000_000, 140, 5, 1990, "A", "villa", "gentofte", 4000, 9000, 5000, 0),
+    # Far from an S-train but right by the Metro.
+    ("c", "Midt imellem 3", 4_500_000, 110, 4, 2010, "B", "villa", "gentofte", 900, 250, 2000, 0),
+]
+
+
+@pytest.fixture
+def client(conn, monkeypatch):
+    for (case_id, address, price, area, rooms, year, energy, typ, muni,
+         s, metro, mw, balcony) in ROWS:
+        conn.execute(
+            """INSERT INTO listings
+               (case_id, address, price, housing_area, rooms, year_built,
+                energy_label, address_type, municipality, municipality_slug,
+                dist_s_train_m, dist_metro_m, dist_motorway_m, has_balcony,
+                lat, lon, price_per_area)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (case_id, address, price, area, rooms, year, energy, typ, muni.title(),
+             muni, s, metro, mw, balcony, 55.7, 12.5, price // area),
+        )
+    conn.commit()
+
+    @contextmanager
+    def fake():
+        yield conn
+
+    monkeypatch.setattr(web, "read_only", fake)
+    return TestClient(web.app)
+
+
+def ids(response):
+    return {l["case_id"] for l in response.json()["listings"]}
+
+
+def test_no_filters_returns_everything(client):
+    assert ids(client.get("/api/listings")) == {"a", "b", "c"}
+
+
+def test_price_range_is_inclusive(client):
+    assert ids(client.get("/api/listings?price_min=3000000&price_max=4500000")) == {"a", "c"}
+
+
+def test_distance_filter_keeps_only_the_close_ones(client):
+    assert ids(client.get("/api/listings?s_train_max=1000")) == {"a", "c"}
+
+
+def test_transit_sliders_are_alternatives_not_requirements(client):
+    # "c" is 900 m from an S-train and 250 m from the Metro. Asking for both
+    # within 500 m should still match it on the Metro alone - requiring both
+    # at once would only ever match interchanges.
+    assert ids(client.get("/api/listings?s_train_max=500&metro_max=500")) == {"a", "c"}
+
+
+def test_one_transit_slider_on_its_own_still_narrows(client):
+    assert ids(client.get("/api/listings?s_train_max=500")) == {"a"}
+    assert ids(client.get("/api/listings?metro_max=500")) == {"c"}
+
+
+def test_the_motorway_filter_is_combined_with_transit_by_and(client):
+    # Transit is an OR group, but the motorway rule still has to hold.
+    assert ids(client.get("/api/listings?s_train_max=500&metro_max=500")) == {"a", "c"}
+    assert ids(
+        client.get("/api/listings?s_train_max=500&metro_max=500&motorway_min=1000")
+    ) == {"c"}
+
+
+def test_the_motorway_filter_keeps_the_homes_far_from_one(client):
+    # Unlike the transit sliders, this one is a floor: motorways are noise.
+    assert ids(client.get("/api/listings?motorway_min=1000")) == {"b", "c"}
+    assert ids(client.get("/api/listings?motorway_min=4000")) == {"b"}
+
+
+def test_filters_combine_as_and_not_or(client):
+    r = client.get("/api/listings?s_train_max=1000&types=villa")
+    assert ids(r) == {"c"}
+
+
+def test_multiple_values_for_one_filter_combine_as_or(client):
+    assert ids(client.get("/api/listings?energy=A&energy=C")) == {"a", "b"}
+
+
+def test_boolean_filter_is_ignored_when_false(client):
+    assert ids(client.get("/api/listings?balcony=false")) == {"a", "b", "c"}
+    assert ids(client.get("/api/listings?balcony=true")) == {"a"}
+
+
+def test_free_text_searches_the_address(client):
+    assert ids(client.get("/api/listings?q=stationen")) == {"a"}
+
+
+def test_sorting_is_applied(client):
+    order = [l["case_id"] for l in client.get("/api/listings?sort=price").json()["listings"]]
+    assert order == ["a", "c", "b"]
+    order = [
+        l["case_id"]
+        for l in client.get("/api/listings?sort=price&desc=true").json()["listings"]
+    ]
+    assert order == ["b", "c", "a"]
+
+
+def test_an_unknown_sort_column_is_refused(client):
+    # The sort value goes into the SQL string, so it must be allow-listed.
+    assert client.get("/api/listings?sort=price;DROP TABLE listings").status_code == 400
+
+
+def test_total_counts_all_matches_even_when_the_page_is_smaller(client):
+    body = client.get("/api/listings?limit=1").json()
+    assert body["total"] == 3
+    assert body["returned"] == 1
+
+
+def test_meta_leaves_out_property_types_with_almost_no_listings(client, monkeypatch):
+    # With the threshold at its real value none of the three test rows qualify.
+    body = client.get("/api/meta").json()
+    assert body["types"] == []
+
+    monkeypatch.setattr(web, "MIN_TYPE_COUNT", 1)
+    body = client.get("/api/meta").json()
+    assert {t["value"] for t in body["types"]} == {"villa", "condo"}
+    assert body["bounds"]["total"] == 3
+
+
+def test_a_missing_listing_is_a_404(client):
+    assert client.get("/api/listing/nope").status_code == 404
+
+
+def test_an_unknown_map_layer_is_a_404(client):
+    assert client.get("/api/geo/subway").status_code == 404

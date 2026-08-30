@@ -1,0 +1,55 @@
+"""The scraper's job is to turn one Boligsiden case into one flat row."""
+
+from datetime import UTC, datetime
+
+from finddatbolig.ingest import flatten, upsert
+
+
+def test_flatten_pulls_out_the_fields_we_filter_on(sample_case):
+    row = flatten(sample_case)
+
+    assert row["case_id"] == sample_case["caseID"]
+    assert row["lat"] and row["lon"]
+    assert row["price"] == sample_case["priceCash"]
+    assert row["municipality_slug"] == "dragoer"
+    assert row["address"].startswith(sample_case["address"]["road"]["name"])
+
+
+def test_flatten_survives_a_case_with_nothing_in_it():
+    row = flatten({})
+
+    assert row["case_id"] is None
+    assert row["price"] is None
+    # Booleans still have to be storable integers, not None.
+    assert row["has_balcony"] == 0
+
+
+def test_energy_label_is_normalised_to_upper_case(sample_case):
+    sample_case["energyLabel"] = "d"
+    assert flatten(sample_case)["energy_label"] == "D"
+
+
+def test_upsert_inserts_then_updates_without_duplicating(conn, sample_case):
+    now = datetime.now(UTC).isoformat()
+    row = flatten(sample_case)
+
+    assert upsert(conn, [row], now) == (1, 0)
+
+    row["price"] = 1
+    assert upsert(conn, [row], now) == (0, 1)
+
+    stored = conn.execute("SELECT case_id, price FROM listings").fetchall()
+    assert len(stored) == 1
+    assert stored[0]["price"] == 1
+
+
+def test_upsert_keeps_the_first_seen_date(conn, sample_case):
+    row = flatten(sample_case)
+    upsert(conn, [row], "2026-01-01T00:00:00+00:00")
+    upsert(conn, [row], "2026-02-01T00:00:00+00:00")
+
+    stored = conn.execute(
+        "SELECT first_seen_at, last_seen_at FROM listings"
+    ).fetchone()
+    assert stored["first_seen_at"].startswith("2026-01-01")
+    assert stored["last_seen_at"].startswith("2026-02-01")

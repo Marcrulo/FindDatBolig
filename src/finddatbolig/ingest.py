@@ -1,0 +1,178 @@
+"""Fetch for-sale listings from Boligsiden into the local database.
+
+Boligsiden's search API is undocumented but open: no key, no auth. We page
+through it one municipality at a time (the `municipalities` parameter only
+accepts one slug per occurrence) and upsert every case we see.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from datetime import UTC, datetime
+from typing import Any, Iterator
+
+import httpx
+
+from .config import MUNICIPALITIES
+
+API = "https://api.boligsiden.dk/search/cases"
+PAGE_SIZE = 500
+USER_AGENT = "FindDatBolig/0.1 (personal, non-commercial)"
+
+
+def _get(obj: Any, *path: str, default: Any = None) -> Any:
+    """Walk a chain of dict keys, returning `default` at the first miss."""
+    for key in path:
+        if not isinstance(obj, dict):
+            return default
+        obj = obj.get(key)
+        if obj is None:
+            return default
+    return obj
+
+
+def _first_image(case: dict) -> str | None:
+    sources = _get(case, "defaultImage", "imageSources", default=[]) or []
+    # The API returns several sizes; the middle one is a reasonable thumbnail.
+    urls = [s.get("url") for s in sources if s.get("url")]
+    if not urls:
+        return None
+    return urls[len(urls) // 2]
+
+
+def flatten(case: dict) -> dict:
+    """Turn one Boligsiden case into a flat row matching the listings table."""
+    addr = case.get("address") or {}
+    road = _get(addr, "road", "name") or addr.get("roadName")
+    number = addr.get("houseNumber")
+    full_address = " ".join(p for p in (road, number) if p)
+
+    return {
+        "case_id": case.get("caseID"),
+        "slug": case.get("slug"),
+        "case_url": case.get("caseUrl"),
+        "address": full_address or None,
+        "road_name": road,
+        "house_number": number,
+        "zip_code": addr.get("zipCode"),
+        "city": addr.get("cityName") or _get(addr, "city", "name"),
+        "municipality": _get(addr, "municipality", "name"),
+        "municipality_slug": _get(addr, "municipality", "slug"),
+        "lat": _get(case, "coordinates", "lat") or _get(addr, "coordinates", "lat"),
+        "lon": _get(case, "coordinates", "lon") or _get(addr, "coordinates", "lon"),
+        "address_type": case.get("addressType"),
+        "price": case.get("priceCash") or case.get("casePrice"),
+        "price_per_area": case.get("perAreaPrice"),
+        "price_change_pct": case.get("priceChangePercentage"),
+        "monthly_expense": case.get("monthlyExpense"),
+        "down_payment": _get(case, "realEstate", "downPayment"),
+        "gross_mortgage": _get(case, "realEstate", "grossMortgage"),
+        "net_mortgage": _get(case, "realEstate", "netMortgage"),
+        "latest_valuation": addr.get("latestValuation"),
+        "housing_area": case.get("housingArea"),
+        "lot_area": case.get("lotArea"),
+        "basement_area": case.get("basementArea"),
+        "rooms": case.get("numberOfRooms"),
+        "floors": case.get("numberOfFloors"),
+        "year_built": case.get("yearBuilt"),
+        "energy_label": (case.get("energyLabel") or "").upper() or None,
+        "has_balcony": int(bool(case.get("hasBalcony"))),
+        "has_elevator": int(bool(case.get("hasElevator"))),
+        "has_terrace": int(bool(case.get("hasTerrace"))),
+        "days_on_market": case.get("daysOnMarket") or _get(case, "daysListed", "days"),
+        "status": case.get("status"),
+        "council_tax_pct": _get(addr, "municipality", "councilTaxPercentage"),
+        "land_value_tax_pml": _get(addr, "municipality", "landValueTaxLevelPerThousand"),
+        "title": case.get("descriptionTitle"),
+        "description": case.get("descriptionBody"),
+        "image_url": _first_image(case),
+        "realtor": _get(case, "realtor", "name"),
+        "realtor_chain": _get(case, "realtor", "realtorBranch", "name"),
+        "raw": json.dumps(case, ensure_ascii=False),
+    }
+
+
+def fetch_municipality(
+    client: httpx.Client, slug: str, delay: float = 0.5
+) -> Iterator[dict]:
+    """Yield every open case in one municipality, following pagination."""
+    page = 1
+    seen = 0
+    while True:
+        resp = client.get(
+            API,
+            params={"municipalities": slug, "per_page": PAGE_SIZE, "page": page},
+            timeout=60,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+        cases = payload.get("cases") or []
+        total = payload.get("totalHits", 0)
+        if not cases:
+            return
+        yield from cases
+        seen += len(cases)
+        if seen >= total:
+            return
+        page += 1
+        time.sleep(delay)
+
+
+UPSERT_COLUMNS = [
+    c
+    for c in flatten({}).keys()
+]
+
+
+def upsert(conn: sqlite3.Connection, rows: list[dict], now: str) -> tuple[int, int]:
+    """Insert or update rows. Returns (new, updated) counts."""
+    if not rows:
+        return (0, 0)
+    ids = [r["case_id"] for r in rows]
+    existing = {
+        r[0]
+        for r in conn.execute(
+            f"SELECT case_id FROM listings WHERE case_id IN ({','.join('?' * len(ids))})",
+            ids,
+        )
+    }
+    cols = UPSERT_COLUMNS + ["first_seen_at", "last_seen_at"]
+    placeholders = ",".join("?" * len(cols))
+    updates = ",".join(f"{c}=excluded.{c}" for c in UPSERT_COLUMNS + ["last_seen_at"])
+    sql = (
+        f"INSERT INTO listings ({','.join(cols)}) VALUES ({placeholders}) "
+        f"ON CONFLICT(case_id) DO UPDATE SET {updates}"
+    )
+    conn.executemany(
+        sql,
+        [[r.get(c) for c in UPSERT_COLUMNS] + [now, now] for r in rows],
+    )
+    conn.commit()
+    new = len([i for i in ids if i not in existing])
+    return (new, len(rows) - new)
+
+
+def run(conn: sqlite3.Connection, municipalities: list[str] | None = None) -> dict:
+    """Scrape every configured municipality into the database."""
+    municipalities = municipalities or MUNICIPALITIES
+    now = datetime.now(UTC).isoformat(timespec="seconds")
+    totals = {"new": 0, "updated": 0, "skipped": 0}
+
+    with httpx.Client(headers={"User-Agent": USER_AGENT}) as client:
+        for slug in municipalities:
+            rows = []
+            for case in fetch_municipality(client, slug):
+                row = flatten(case)
+                # A listing with no coordinates cannot go on the map, which is
+                # the whole point of this tool.
+                if not row["case_id"] or row["lat"] is None or row["lon"] is None:
+                    totals["skipped"] += 1
+                    continue
+                rows.append(row)
+            new, updated = upsert(conn, rows, now)
+            totals["new"] += new
+            totals["updated"] += updated
+            print(f"  {slug:<20} {len(rows):>5} listings ({new} new)")
+    return totals
