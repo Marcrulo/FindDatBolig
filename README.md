@@ -39,6 +39,25 @@ The motorway slider runs the other way round to the rest: it sets a *minimum*
 distance, because a motorway is something to be far from. The measurement is
 to the road itself, not to a junction, so it tracks noise rather than access.
 
+## Working through the results
+
+Homes are coloured by price per m², on a scale that follows whatever you are
+currently looking at rather than a fixed threshold — the legend in the corner
+says what the two ends are worth. Anything the scraper first saw in the last
+week is badged **New**.
+
+Every filter you have set appears as a chip over the map, and clicking one
+removes it. When nothing matches, the app asks the server what the result
+would be without each filter in turn and offers you the one that helps most,
+rather than leaving you to guess which of a dozen controls is to blame.
+
+Star homes to build a shortlist; it lives in the browser and survives a
+reload. `★` in the toolbar shows only starred homes, ignoring the filters.
+
+Keyboard: `j` and `k` walk through the results in their current sort order,
+`s` stars the open home, `/` jumps to the search box, `Escape` closes the
+panel.
+
 ## The map
 
 The four line systems are toggled by their own line bullets — click the `A`

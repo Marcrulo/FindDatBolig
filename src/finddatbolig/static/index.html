@@ -128,12 +128,21 @@
 <main>
   <div id="map"></div>
 
+  <div id="active-filters" class="active-filters" hidden></div>
+
+  <div id="status" class="status" hidden></div>
+
   <div id="layers" class="layer-panel">
     <h2 class="eyebrow">Lines on the map</h2>
     <div class="bullets" id="line-bullets"></div>
     <label class="check layer-check"><input type="checkbox" id="layer-motorway"> Motorways</label>
     <label class="check layer-check"><input type="checkbox" id="layer-areas"> Designated housing areas</label>
     <label class="check layer-check"><input type="checkbox" id="layer-stations" checked> Station markers</label>
+    <div class="legend" id="legend">
+      <span class="eyebrow">Price per m²</span>
+      <div class="legend-scale"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="legend-ends"><span id="legend-lo">—</span><span id="legend-hi">—</span></div>
+    </div>
     <p class="hint">Pick a home to see the bus routes passing within
       <select id="bus-radius">
         <option value="300">300 m</option>
@@ -150,6 +159,7 @@
     <button id="filters-toggle" class="only-narrow">Filters</button>
     <button id="view-map" class="active">Map</button>
     <button id="view-table">Table</button>
+    <button id="view-shortlist" title="Homes you have starred">★ <span id="shortlist-count">0</span></button>
     <select id="sort">
       <option value="price">Price, low to high</option>
       <option value="price:desc">Price, high to low</option>

@@ -139,3 +139,26 @@ def test_a_missing_listing_is_a_404(client):
 
 def test_an_unknown_map_layer_is_a_404(client):
     assert client.get("/api/geo/subway").status_code == 404
+
+
+def test_the_shortlist_asks_for_specific_homes_by_id(client):
+    assert ids(client.get("/api/listings?ids=a&ids=c")) == {"a", "c"}
+
+
+def test_an_empty_shortlist_returns_nothing_rather_than_everything(client):
+    # The shortlist sends an empty value when nothing is starred. Falling
+    # through to "no filter" would show the whole region as your favourites.
+    body = client.get("/api/listings?ids=").json()
+    assert body["total"] == 0
+
+
+def test_listings_carry_when_they_were_first_seen(client):
+    # Drives the "New" badge, so it has to survive into the payload.
+    listing = client.get("/api/listings?limit=1").json()["listings"][0]
+    assert "first_seen_at" in listing
+
+
+def test_the_default_limit_covers_the_whole_region(client):
+    # A lower default silently hid most of the map.
+    body = client.get("/api/listings").json()
+    assert body["returned"] == body["total"]

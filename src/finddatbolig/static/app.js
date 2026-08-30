@@ -6,6 +6,13 @@ const metres = m => m == null ? "—" : m >= 1000 ? (m / 1000).toFixed(1) + " km
 // 80 metres a minute is the usual planning figure for walking.
 const walk = m => m == null ? "" : Math.max(1, Math.round(m / 80)) + " min walk";
 
+/* The scraper records when it first saw each home, so "new" means new to you
+   since you started running this - not the agent's own listing date. */
+function isNew(listing) {
+  if (!listing.first_seen_at) return false;
+  return Date.now() - Date.parse(listing.first_seen_at) < 7 * 24 * 3600 * 1000;
+}
+
 // Boligsiden's own type names, in English and short enough for a chip.
 const TYPE_NAMES = {
   villa: "House",
@@ -45,6 +52,27 @@ const BUS_YELLOW = "#f5c400";
 // The S-tog roundel is red, whatever colour an individual line happens to be.
 const S_TRAIN_RED = "#e22226";
 
+/* Homes you have starred. Kept in the browser: it is a personal shortlist,
+   and there is no account to attach it to. */
+const shortlist = {
+  ids: new Set(),
+  load() {
+    try {
+      this.ids = new Set(JSON.parse(localStorage.getItem("shortlist") || "[]"));
+    } catch { this.ids = new Set(); }
+  },
+  save() {
+    try { localStorage.setItem("shortlist", JSON.stringify([...this.ids])); } catch {}
+  },
+  toggle(id) {
+    this.ids.has(id) ? this.ids.delete(id) : this.ids.add(id);
+    this.save();
+    document.getElementById("shortlist-count").textContent = this.ids.size;
+    return this.ids.has(id);
+  },
+  has(id) { return this.ids.has(id); },
+};
+
 const state = {
   lines: {},          // ref -> {layer, colour, on}
   layerGroups: {},    // ref -> L.LayerGroup
@@ -53,6 +81,8 @@ const state = {
   selected: null,     // the listing whose detail panel is open
   highlight: null,    // ring drawn around the selected house
   busLayer: null,
+  showingShortlist: false,
+  ppaScale: null,    // [min, max] price per m2 across the current results
 };
 
 const map = L.map("map", { zoomControl: false }).setView([55.70, 12.45], 11);
@@ -137,6 +167,14 @@ function params() {
 
 /* The API takes sort and desc as separate parameters. */
 function apiParams() {
+  if (state.showingShortlist) {
+    const p = new URLSearchParams();
+    // An empty shortlist must not fall through to "no filters, show all".
+    p.append("ids", "");
+    for (const id of shortlist.ids) p.append("ids", id);
+    p.set("sort", "price");
+    return p;
+  }
   const p = params();
   const [sort, dir] = (p.get("order") || "price").split(":");
   p.delete("order");
@@ -153,12 +191,19 @@ function refresh() {
 
 async function load() {
   history.replaceState(null, "", "?" + params());
+  renderActiveFilters();
 
   const count = document.getElementById("count");
+  count.textContent = "Searching…";
+  document.body.classList.add("busy");
+
   const data = await fetchJson("/api/listings?" + apiParams());
+  document.body.classList.remove("busy");
+
   if (!data) {
     // Keep whatever is already drawn rather than blanking the map.
     count.textContent = "Search failed";
+    setStatus("Could not reach the server. The map still shows the last results.");
     return;
   }
 
@@ -167,22 +212,186 @@ async function load() {
     data.total > data.returned
       ? `${num(data.returned)} of ${num(data.total)}`
       : `${num(data.total)} homes`;
+
+  updatePpaScale(data.listings);
   drawHouses();
   if (!document.getElementById("table-view").hidden) drawTable();
+
+  if (data.total > 0) clearStatus();
+  else if (state.showingShortlist) {
+    setStatus("Nothing starred yet. Open a home and press <code>s</code>, or click ☆ in the table.");
+  } else {
+    await explainEmptyResult();
+  }
+}
+
+function setStatus(html) {
+  const el = document.getElementById("status");
+  el.innerHTML = html;
+  el.hidden = false;
+}
+
+function clearStatus() { document.getElementById("status").hidden = true; }
+
+/* When nothing matches, work out which single filter is doing the damage by
+   asking what the result would be without each one in turn. "No results" on
+   its own leaves you to guess which of a dozen controls to loosen. */
+async function explainEmptyResult() {
+  const active = activeFilters();
+  if (!active.length) {
+    setStatus("No homes in the database yet. Run <code>fdb ingest</code>.");
+    return;
+  }
+  setStatus("No homes match. Working out which filter to relax…");
+
+  const results = await Promise.all(active.map(async f => {
+    const p = apiParams();
+    f.keys.forEach(k => p.delete(k));
+    const r = await fetchJson("/api/listings?" + p + "&limit=1");
+    return { filter: f, total: r ? r.total : 0 };
+  }));
+
+  const helpful = results.filter(r => r.total > 0).sort((a, b) => b.total - a.total);
+  if (!helpful.length) {
+    setStatus("No homes match, and no single filter explains it — try clearing a few.");
+    return;
+  }
+  setStatus(
+    "No homes match. Dropping " +
+    helpful.slice(0, 3).map(r =>
+      `<button class="relax" data-keys="${r.filter.keys.join(",")}">${r.filter.label}</button>` +
+      ` <span class="muted">${num(r.total)}</span>`
+    ).join(" · ")
+  );
+  document.querySelectorAll(".relax").forEach(b => {
+    b.onclick = () => { clearKeys(b.dataset.keys.split(",")); load(); };
+  });
+}
+
+/* ---------- what is currently narrowing the results ---------- */
+
+/* Every filter control, described once, so the summary bar, the empty-state
+   diagnosis and the clear buttons all agree on what a filter is called. */
+const FILTER_LABELS = [
+  { keys: ["price_min", "price_max"], label: "Price", fmt: (a, b) => range(a, b, kr) },
+  { keys: ["ppa_min", "ppa_max"], label: "kr/m²", fmt: (a, b) => range(a, b, num) },
+  { keys: ["area_min", "area_max"], label: "Size", fmt: (a, b) => range(a, b, v => v + " m²") },
+  { keys: ["lot_min", "lot_max"], label: "Lot", fmt: (a, b) => range(a, b, v => v + " m²") },
+  { keys: ["rooms_min", "rooms_max"], label: "Rooms", fmt: range },
+  { keys: ["year_min", "year_max"], label: "Built", fmt: range },
+  { keys: ["expense_min", "expense_max"], label: "Expense", fmt: (a, b) => range(a, b, kr) },
+  { keys: ["dom_min", "dom_max"], label: "Days listed", fmt: range },
+  { keys: ["s_train_max"], label: "S-train", fmt: a => "≤ " + metres(a) },
+  { keys: ["metro_max"], label: "Metro", fmt: a => "≤ " + metres(a) },
+  { keys: ["letbane_max"], label: "Letbane", fmt: a => "≤ " + metres(a) },
+  { keys: ["motorway_min"], label: "From motorway", fmt: a => "≥ " + metres(a) },
+  { keys: ["types"], label: "Type", fmt: (...v) => v.map(t => TYPE_NAMES[t] || t).join(", ") },
+  { keys: ["energy"], label: "Energy", fmt: (...v) => v.join(", ") },
+  { keys: ["municipalities"], label: "Area", fmt: (...v) => v.length + " selected" },
+  { keys: ["balcony"], label: "Balcony", fmt: () => "yes" },
+  { keys: ["elevator"], label: "Lift", fmt: () => "yes" },
+  { keys: ["terrace"], label: "Terrace", fmt: () => "yes" },
+  { keys: ["price_drop"], label: "Price dropped", fmt: () => "yes" },
+  { keys: ["q"], label: "Search", fmt: v => `“${v}”` },
+];
+
+function range(a, b, fmt = String) {
+  if (a && b) return `${fmt(a)} – ${fmt(b)}`;
+  if (a) return `from ${fmt(a)}`;
+  return `up to ${fmt(b)}`;
+}
+
+function activeFilters() {
+  const p = params();
+  return FILTER_LABELS
+    .map(f => {
+      const values = f.keys.flatMap(k => p.getAll(k));
+      if (!values.length) return null;
+      const args = f.keys.length > 1 ? f.keys.map(k => p.get(k)) : values;
+      return { ...f, text: f.fmt(...args) };
+    })
+    .filter(Boolean);
+}
+
+function clearKeys(keys) {
+  for (const key of keys) {
+    if (chosen[key]) {
+      chosen[key].clear();
+      document.querySelectorAll(`#${key} .chip`).forEach(c =>
+        c.setAttribute("aria-pressed", "false"));
+      continue;
+    }
+    const el = document.getElementById(key);
+    if (!el) continue;
+    if (el.type === "checkbox") el.checked = false;
+    else if (el.type === "range") { el.value = 0; el.dispatchEvent(new Event("input")); }
+    else el.value = "";
+  }
+}
+
+/* The sidebar is long enough that a filter set twenty controls ago is out of
+   sight. This keeps every active one visible, and removable, over the map. */
+function renderActiveFilters() {
+  const bar = document.getElementById("active-filters");
+  // The shortlist deliberately ignores the filters, so showing them here
+  // would claim they are narrowing a list they have no part in.
+  if (state.showingShortlist) {
+    bar.hidden = false;
+    bar.innerHTML = `<span class="active-chip static">★ Shortlist &mdash; filters not applied</span>`;
+    return;
+  }
+  const active = activeFilters();
+  if (!active.length) { bar.hidden = true; bar.innerHTML = ""; return; }
+
+  bar.hidden = false;
+  bar.innerHTML = active.map(f =>
+    `<button class="active-chip" data-keys="${f.keys.join(",")}" title="Remove this filter">
+       <span class="k">${f.label}</span> ${f.text} <span class="x">&times;</span>
+     </button>`
+  ).join("") + `<button class="active-chip clear-all">Clear all</button>`;
+
+  bar.querySelectorAll(".active-chip[data-keys]").forEach(b => {
+    b.onclick = () => { clearKeys(b.dataset.keys.split(",")); load(); };
+  });
+  bar.querySelector(".clear-all").onclick = () => document.getElementById("reset").click();
 }
 
 /* ---------- houses on the map ---------- */
 
+/* Five steps from cheap to dear, by price per m2. A fixed threshold told you
+   almost nothing: what counts as expensive depends on what you are looking
+   at, so the scale follows the current results and the legend says what the
+   ends mean. */
+const PPA_COLOURS = ["#2a9d8f", "#8ab17d", "#e9c46a", "#f4a261", "#e05c3e"];
+
+function ppaColour(listing) {
+  const scale = state.ppaScale;
+  const v = listing.price_per_area;
+  if (!scale || v == null) return "#7a869a";
+  const [lo, hi] = scale;
+  const t = hi > lo ? (v - lo) / (hi - lo) : 0;
+  return PPA_COLOURS[Math.min(PPA_COLOURS.length - 1, Math.max(0, Math.floor(t * 5)))];
+}
+
 function pinIcon(listing) {
-  // Anything above 60,000 kr/m2 is expensive for the region; worth seeing at
-  // a glance without opening anything.
-  const dear = listing.price_per_area > 60000;
+  const starred = shortlist.has(listing.case_id);
   return L.divIcon({
     className: "",
-    html: `<div class="house-pin${dear ? " dear" : ""}" style="width:13px;height:13px"></div>`,
+    html: `<div class="house-pin${starred ? " starred" : ""}" style="width:13px;height:13px;background:${ppaColour(listing)}"></div>`,
     iconSize: [13, 13],
     iconAnchor: [7, 13],
   });
+}
+
+/* The colour scale is set from the 5th to 95th percentile so a handful of
+   outliers cannot flatten everything else into one colour. */
+function updatePpaScale(listings) {
+  const values = listings.map(l => l.price_per_area).filter(v => v != null).sort((a, b) => a - b);
+  if (!values.length) { state.ppaScale = null; return; }
+  const at = q => values[Math.floor(q * (values.length - 1))];
+  state.ppaScale = [at(0.05), at(0.95)];
+  document.getElementById("legend-lo").textContent = num(at(0.05));
+  document.getElementById("legend-hi").textContent = num(at(0.95));
 }
 
 function drawHouses() {
@@ -225,7 +434,7 @@ function focusListing(listing) {
 function popupHtml(l) {
   return `<div class="popup">
     ${l.image_url ? `<img src="${l.image_url}" alt="">` : ""}
-    <div class="p">${kr(l.price)}</div>
+    <div class="p">${kr(l.price)}${isNew(l) ? ` <span class="new-badge">New</span>` : ""}</div>
     <div class="a">${l.address || ""}, ${l.zip_code || ""} ${l.city || ""}</div>
     <div class="a">${num(l.housing_area)} m² &middot; ${num(l.rooms)} rooms &middot; ${num(l.price_per_area)} kr/m²</div>
   </div>`;
@@ -372,6 +581,27 @@ async function showBusesNear(lat, lon) {
 
 /* ---------- detail panel ---------- */
 
+function closeDetail() {
+  detail.hidden = true;
+  state.selected = null;
+  if (state.highlight) map.removeLayer(state.highlight);
+  state.highlight = null;
+  clearBuses();
+}
+
+/* Walk the current results in the order they are sorted, so j and k move
+   through "cheapest first" or "closest to an S-train" as displayed. */
+function step(delta) {
+  if (!state.listings.length) return;
+  const current = state.selected
+    ? state.listings.findIndex(l => l.case_id === state.selected.case_id)
+    : -1;
+  const next = current < 0
+    ? (delta > 0 ? 0 : state.listings.length - 1)
+    : (current + delta + state.listings.length) % state.listings.length;
+  showDetail(state.listings[next].case_id);
+}
+
 const detail = document.getElementById("detail");
 
 function proximityRow(label, colour, name, dist, square) {
@@ -390,11 +620,18 @@ async function showDetail(caseId) {
   detail.hidden = false;
   detail.innerHTML = `
     <button class="detail-close" id="detail-close">Close</button>
+    <button class="detail-star${shortlist.has(l.case_id) ? " on" : ""}" id="detail-star"
+            title="Star this home (s)">${shortlist.has(l.case_id) ? "★" : "☆"}</button>
     ${l.image_url ? `<img class="detail-img" src="${l.image_url}" alt="">` : ""}
     <div class="detail-body">
       <p class="detail-price">${kr(l.price)}</p>
       <p class="detail-addr">${l.address || ""}, ${l.zip_code || ""} ${l.city || ""}
         &middot; ${TYPE_NAMES[l.address_type] || l.address_type || ""}</p>
+      <div class="detail-nav">
+        <button id="detail-prev" title="Previous result (k)">&#8249; Prev</button>
+        <span class="muted" id="detail-pos"></span>
+        <button id="detail-next" title="Next result (j)">Next &#8250;</button>
+      </div>
 
       <dl class="spec">
         <div><dt>Living space</dt><dd>${num(l.housing_area)} m²</dd></div>
@@ -426,13 +663,22 @@ async function showDetail(caseId) {
       ${l.case_url ? `<a class="detail-link" href="${l.case_url}" target="_blank" rel="noopener">Open at the agent</a>` : ""}
     </div>`;
 
-  document.getElementById("detail-close").onclick = () => {
-    detail.hidden = true;
-    state.selected = null;
-    if (state.highlight) map.removeLayer(state.highlight);
-    state.highlight = null;
-    clearBuses();
+  document.getElementById("detail-star").onclick = e => {
+    const on = shortlist.toggle(l.case_id);
+    e.currentTarget.textContent = on ? "★" : "☆";
+    e.currentTarget.classList.toggle("on", on);
+    const marker = state.markers && state.markers.get(l.case_id);
+    if (marker) marker.setIcon(pinIcon(l));
+    if (state.showingShortlist) load();
   };
+
+  document.getElementById("detail-close").onclick = closeDetail;
+
+  const at = state.listings.findIndex(x => x.case_id === l.case_id);
+  document.getElementById("detail-pos").textContent =
+    at >= 0 ? `${at + 1} of ${num(state.listings.length)}` : "";
+  document.getElementById("detail-prev").onclick = () => step(-1);
+  document.getElementById("detail-next").onclick = () => step(1);
 
   focusListing(l);
   showBusesNear(l.lat, l.lon);
@@ -457,22 +703,43 @@ const COLUMNS = [
 ];
 
 function drawTable() {
-  const head = COLUMNS.map(c => `<th>${c[1]}</th>`).join("");
+  const head = `<th class="star-col"></th>` + COLUMNS.map(c => `<th>${c[1]}</th>`).join("");
   const rows = state.listings.map(l =>
-    `<tr data-id="${l.case_id}">` + COLUMNS.map(([key, , isNum, fmt]) =>
-      `<td class="${isNum ? "num" : ""}">${fmt ? fmt(l[key]) : (l[key] ?? "—")}</td>`
-    ).join("") + "</tr>"
+    `<tr data-id="${l.case_id}">` +
+    `<td class="star-col"><button class="row-star${shortlist.has(l.case_id) ? " on" : ""}"
+       data-id="${l.case_id}" title="Star">${shortlist.has(l.case_id) ? "★" : "☆"}</button></td>` +
+    COLUMNS.map(([key, , isNum, fmt]) => {
+      const value = fmt ? fmt(l[key]) : (l[key] ?? "—");
+      const badge = key === "address" && isNew(l) ? ` <span class="new-badge">New</span>` : "";
+      return `<td class="${isNum ? "num" : ""}">${value}${badge}</td>`;
+    }).join("") + "</tr>"
   ).join("");
   const view = document.getElementById("table-view");
   view.innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+
   view.querySelectorAll("tbody tr").forEach(tr => {
-    tr.onclick = () => showDetail(tr.dataset.id);
+    tr.onclick = e => {
+      if (e.target.closest(".row-star")) return;
+      showDetail(tr.dataset.id);
+    };
+  });
+  view.querySelectorAll(".row-star").forEach(b => {
+    b.onclick = () => {
+      const on = shortlist.toggle(b.dataset.id);
+      b.textContent = on ? "★" : "☆";
+      b.classList.toggle("on", on);
+      const listing = state.listings.find(l => l.case_id === b.dataset.id);
+      const marker = state.markers && state.markers.get(b.dataset.id);
+      if (marker && listing) marker.setIcon(pinIcon(listing));
+      if (state.showingShortlist) load();
+    };
   });
 }
 
 /* ---------- wiring ---------- */
 
 async function init() {
+  shortlist.load();
   const meta = await (await fetch("/api/meta")).json();
   document.getElementById("brand-sub").textContent =
     `${num(meta.bounds.total)} homes · scraped ${(meta.bounds.updated_at || "").slice(0, 10)}`;
@@ -527,6 +794,13 @@ async function init() {
     e.target.checked ? stationLayer.addTo(map) : map.removeLayer(stationLayer);
   };
 
+  document.getElementById("shortlist-count").textContent = shortlist.ids.size;
+  document.getElementById("view-shortlist").onclick = e => {
+    state.showingShortlist = !state.showingShortlist;
+    e.currentTarget.classList.toggle("active", state.showingShortlist);
+    load();
+  };
+
   const mapBtn = document.getElementById("view-map");
   const tableBtn = document.getElementById("view-table");
   mapBtn.onclick = () => {
@@ -540,12 +814,25 @@ async function init() {
   };
 
   document.addEventListener("keydown", e => {
-    if (e.key !== "Escape") return;
-    detail.hidden = true;
-    state.selected = null;
-    if (state.highlight) map.removeLayer(state.highlight);
-    state.highlight = null;
-    clearBuses();
+    // Never steal a key from someone typing in a filter box.
+    const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
+
+    if (e.key === "Escape") {
+      closeDetail();
+      return;
+    }
+    if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+
+    if (e.key === "j" || e.key === "k") {
+      e.preventDefault();
+      step(e.key === "j" ? 1 : -1);
+    } else if (e.key === "s" && state.selected) {
+      e.preventDefault();
+      document.getElementById("detail-star").click();
+    } else if (e.key === "/") {
+      e.preventDefault();
+      document.getElementById("q").focus();
+    }
   });
 
   document.getElementById("filters-toggle").onclick = () =>

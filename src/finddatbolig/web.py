@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -18,6 +19,10 @@ STATIC_DIR = Path(__file__).parent / "static"
 MIN_TYPE_COUNT = 10
 
 app = FastAPI(title="FindDatBolig", docs_url="/api/docs")
+
+# The full listing payload is around 8 MB of JSON and compresses to well under
+# a tenth of that. Worth having over wifi.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 # Columns the front end is allowed to sort by, so the sort parameter can never
 # become SQL injection.
@@ -41,7 +46,7 @@ LIST_COLUMNS = """
     lat, lon, address_type, price, price_per_area, price_change_pct,
     monthly_expense, housing_area, lot_area, basement_area, rooms, floors,
     year_built, energy_label, has_balcony, has_elevator, has_terrace,
-    days_on_market, title, image_url, realtor, case_url,
+    days_on_market, image_url, realtor, case_url, first_seen_at,
     dist_s_train_m, nearest_s_train, dist_metro_m, nearest_metro,
     dist_letbane_m, nearest_letbane, dist_motorway_m
 """
@@ -110,6 +115,12 @@ def _filters(params: dict) -> tuple[str, list]:
     if params.get("price_drop"):
         clauses.append("price_change_pct < 0")
 
+    # Used by the shortlist, which asks for specific homes by id.
+    if params.get("ids"):
+        chosen = params["ids"]
+        clauses.append(f"case_id IN ({','.join('?' * len(chosen))})")
+        values.extend(chosen)
+
     if params.get("q"):
         clauses.append("(address LIKE ? OR city LIKE ? OR title LIKE ?)")
         like = f"%{params['q']}%"
@@ -148,9 +159,12 @@ def listings(
     terrace: bool = False,
     price_drop: bool = False,
     q: str | None = None,
+    ids: list[str] | None = Query(None),
     sort: str = "price",
     desc: bool = False,
-    limit: int = 3000,
+    # The whole region is around 8,000 homes. Showing a subset by default
+    # made the map look complete while quietly hiding most of it.
+    limit: int = 20000,
 ):
     """Filtered listings, as a flat JSON array."""
     if sort not in SORTABLE:
