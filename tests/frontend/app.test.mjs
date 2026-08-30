@@ -1,7 +1,9 @@
 import assert from "assert";
 import { loadApp } from "./harness.mjs";
 
-const app = loadApp(["range", "walk", "metres", "kr", "num"]);
+const app = loadApp(["range", "walk", "metres", "kr", "num", "digitsOnly", "grouped",
+                     "proximityRows", "energyLabel", "googleMapsUrl", "energyStep",
+                     "FILTER_LABELS"]);
 
 const tests = {
   "a range reads differently with one end missing"() {
@@ -13,6 +15,24 @@ const tests = {
     assert.ok(app.kr(1234567).endsWith("kr"));
     assert.strictEqual(app.kr(null), "—");
   },
+  "a number that arrived from the URL as a string still gets separated"() {
+    const grouped = (3000000).toLocaleString("da-DK");
+    assert.strictEqual(app.kr("3000000"), grouped + " kr");
+    assert.strictEqual(app.num("3000000"), grouped);
+    // Nothing numeric in it: a dash beats printing "NaN".
+    assert.strictEqual(app.num(""), "—");
+    assert.strictEqual(app.num("kr"), "—");
+  },
+  "the price filter tag reads as money, not as digits"() {
+    const price = app.FILTER_LABELS.find(f => f.label === "Price");
+    const lo = (3000000).toLocaleString("da-DK");
+    const hi = (4500000).toLocaleString("da-DK");
+    assert.strictEqual(price.fmt("3000000", "4500000"), `${lo} kr – ${hi} kr`);
+    assert.strictEqual(price.fmt("3000000", null), `from ${lo} kr`);
+    // A year is not money and must not be grouped into "2.005".
+    const built = app.FILTER_LABELS.find(f => f.label === "Built");
+    assert.strictEqual(built.fmt("2005", "2010"), "2005 – 2010");
+  },
   "a very short walk still rounds up to a minute"() {
     assert.strictEqual(app.walk(10), "1 min walk");
   },
@@ -22,6 +42,59 @@ const tests = {
   },
   "a missing distance reads as a dash, not as zero"() {
     assert.strictEqual(app.metres(null), "—");
+  },
+  "a price field groups its digits as it is typed"() {
+    assert.strictEqual(app.grouped("1500000"), (1500000).toLocaleString("da-DK"));
+    assert.strictEqual(app.grouped(""), "");
+  },
+  "a grouped price field hands back bare digits"() {
+    assert.strictEqual(app.digitsOnly("1.500.000"), "1500000");
+    assert.strictEqual(app.digitsOnly(""), "");
+    assert.strictEqual(app.digitsOnly(null), "");
+  },
+  "the nearest transit is listed closest first, whatever system it is"() {
+    const html = app.proximityRows({
+      nearest_s_train: "Valby", dist_s_train_m: 1200,
+      nearest_metro: "Enghave Plads", dist_metro_m: 400,
+      nearest_regional: "København H", dist_regional_m: 900,
+    });
+    const order = [...html.matchAll(/class="badge"[^>]*>(\w+)</g)].map(m => m[1]);
+    assert.deepStrictEqual(order, ["M", "R", "S"]);
+  },
+  "a system with nothing measured is left out, and so is the motorway"() {
+    const html = app.proximityRows({
+      nearest_metro: "Enghave Plads", dist_metro_m: 400, dist_motorway_m: 250,
+    });
+    assert.ok(html.includes("Enghave Plads"));
+    assert.ok(!html.includes("Motorway"), "the motorway is not transit");
+    assert.strictEqual(html.match(/prox-row/g).length, 1);
+  },
+  "a house with no measured station still renders"() {
+    assert.ok(app.proximityRows({}).includes("Nothing measured"));
+  },
+  "an energy label carries the colour of its own step on the scale"() {
+    assert.ok(app.energyLabel("A2020").includes("#14803c"));
+    assert.ok(app.energyLabel("G").includes("#e30f31"));
+    // Every A step is one green and one letter: A2020 shows as "A".
+    for (const a of ["A2020", "A2015", "A2010", "A1", "A"]) {
+      assert.ok(app.energyLabel(a).includes(">A<"), `${a} should read as A`);
+    }
+    // White letters on the dark steps, dark ink on the yellows.
+    assert.ok(app.energyLabel("B").includes("#fff"));
+    assert.ok(app.energyLabel("D").includes("#16202e"));
+    // Unknown or missing labels must not turn into a blank coloured chip.
+    assert.strictEqual(app.energyLabel(null), "—");
+    assert.strictEqual(app.energyLabel("Z"), "Z");
+  },
+  "the table shows the same step the filter offers"() {
+    assert.strictEqual(app.energyStep("A2015"), "A");
+    assert.strictEqual(app.energyStep("C"), "C");
+    assert.strictEqual(app.energyStep(null), null);
+  },
+  "the map link points at the coordinates, not at the street name"() {
+    assert.strictEqual(
+      app.googleMapsUrl({ lat: 55.6761, lon: 12.5683, address: "Rådhuspladsen 1" }),
+      "https://www.google.com/maps/search/?api=1&query=55.6761,12.5683");
   },
 };
 

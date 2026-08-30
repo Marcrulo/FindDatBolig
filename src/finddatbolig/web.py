@@ -2,18 +2,25 @@
 
 from __future__ import annotations
 
+import json
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import buses
-from .config import GEO_DIR
+from . import buses, clip
+from .config import GEO_DIR, VIEW_BBOX
 from .db import read_only
 
 STATIC_DIR = Path(__file__).parent / "static"
+
+# Nothing outside the map's field of view is served, from any endpoint, so that
+# the counts, the markers and the lines all describe the same area.
+IN_VIEW = "lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?"
+IN_VIEW_VALUES = [VIEW_BBOX[0], VIEW_BBOX[2], VIEW_BBOX[1], VIEW_BBOX[3]]
 
 # Property types rarer than this are left out of the filter list.
 MIN_TYPE_COUNT = 10
@@ -56,7 +63,7 @@ LIST_COLUMNS = """
 
 def _filters(params: dict) -> tuple[str, list]:
     """Build a WHERE clause from the query parameters that were supplied."""
-    clauses, values = ["lat IS NOT NULL"], []
+    clauses, values = ["lat IS NOT NULL", IN_VIEW], list(IN_VIEW_VALUES)
 
     ranges = {
         "price": ("price_min", "price_max"),
@@ -90,6 +97,14 @@ def _filters(params: dict) -> tuple[str, list]:
         ("dist_letbane_m", params.get("letbane_max")),
         ("dist_regional_m", params.get("regional_max")),
     ]
+    # One slider sets the same ceiling on every system. The per-system
+    # parameters below it still work, for links made before it existed.
+    if params.get("transit_max") is not None:
+        transit = [
+            (col, params["transit_max"] if limit is None else limit)
+            for col, limit in transit
+        ]
+
     active = [(col, limit) for col, limit in transit if limit is not None]
     if active:
         clauses.append(
@@ -100,12 +115,25 @@ def _filters(params: dict) -> tuple[str, list]:
     for column, key in (
         ("address_type", "types"),
         ("municipality_slug", "municipalities"),
-        ("energy_label", "energy"),
     ):
         chosen = params.get(key)
         if chosen:
             clauses.append(f"{column} IN ({','.join('?' * len(chosen))})")
             values.extend(chosen)
+
+    # Energy is filtered by step, not by the exact label: A2010, A2015 and
+    # A2020 are one green on the scale and one chip in the filter list, so
+    # asking for A has to find all of them - and A1, from before the rewrite.
+    energy = params.get("energy")
+    if energy:
+        rest = [e for e in energy if not e.startswith("A")]
+        parts = []
+        if len(rest) < len(energy):
+            parts.append("energy_label LIKE 'A%'")
+        if rest:
+            parts.append(f"energy_label IN ({','.join('?' * len(rest))})")
+            values.extend(rest)
+        clauses.append("(" + " OR ".join(parts) + ")")
 
     for column, key in (
         ("has_balcony", "balcony"),
@@ -150,6 +178,7 @@ def listings(
     expense_max: int | None = None,
     dom_min: int | None = None,
     dom_max: int | None = None,
+    transit_max: int | None = None,
     s_train_max: int | None = None,
     metro_max: int | None = None,
     letbane_max: int | None = None,
@@ -198,9 +227,9 @@ def meta():
             dict(r)
             for r in conn.execute(
                 "SELECT address_type AS value, COUNT(*) AS count FROM listings "
-                "WHERE address_type IS NOT NULL GROUP BY 1 "
+                f"WHERE address_type IS NOT NULL AND {IN_VIEW} GROUP BY 1 "
                 "HAVING COUNT(*) >= ? ORDER BY 2 DESC",
-                (MIN_TYPE_COUNT,),
+                IN_VIEW_VALUES + [MIN_TYPE_COUNT],
             )
         ]
         munis = [
@@ -208,21 +237,26 @@ def meta():
             for r in conn.execute(
                 "SELECT municipality_slug AS value, municipality AS name, "
                 "COUNT(*) AS count FROM listings WHERE municipality IS NOT NULL "
-                "GROUP BY 1, 2 ORDER BY 3 DESC"
+                f"AND {IN_VIEW} GROUP BY 1, 2 ORDER BY 3 DESC",
+                IN_VIEW_VALUES,
             )
         ]
-        energy = [
-            r[0]
+        # One chip per step of the scale, so the A steps arrive as a single A.
+        energy = sorted({
+            "A" if r[0].startswith("A") else r[0]
             for r in conn.execute(
                 "SELECT DISTINCT energy_label FROM listings "
-                "WHERE energy_label IS NOT NULL ORDER BY 1"
+                f"WHERE energy_label IS NOT NULL AND {IN_VIEW}",
+                IN_VIEW_VALUES,
             )
-        ]
+        })
         bounds = dict(
             conn.execute(
                 "SELECT MIN(price) price_min, MAX(price) price_max, "
                 "MIN(housing_area) area_min, MAX(housing_area) area_max, "
-                "COUNT(*) total, MAX(last_seen_at) updated_at FROM listings"
+                "COUNT(*) total, MAX(last_seen_at) updated_at FROM listings "
+                f"WHERE {IN_VIEW}",
+                IN_VIEW_VALUES,
             ).fetchone()
         )
         layers = sorted(p.stem for p in GEO_DIR.glob("*.geojson"))
@@ -232,6 +266,8 @@ def meta():
         "energy": energy,
         "bounds": bounds,
         "layers": layers,
+        # south, west, north, east - the map opens on exactly this.
+        "view_bbox": list(VIEW_BBOX),
     }
 
 
@@ -249,25 +285,39 @@ def listing(case_id: str):
     return result
 
 
+@lru_cache(maxsize=16)
+def _clipped_layer(path: Path, stamp: tuple) -> bytes:
+    """One layer, cut to the map's area. Clipping 1,900 motorway segments is
+    not free, and the file only changes when `fdb geo` rewrites it - which is
+    what `stamp` is watching."""
+    collection = json.loads(path.read_text(encoding="utf-8"))
+    return json.dumps(clip.clip_collection(collection)).encode()
+
+
 @app.get("/api/geo/{layer}")
 def geo_layer(layer: str):
-    """Serve one of the prebuilt map layers."""
+    """Serve one of the prebuilt map layers, clipped to the map's area."""
     path = GEO_DIR / f"{layer}.geojson"
-    known = {"s_train", "metro", "letbane", "regional", "motorway", "bus",
-             "housing_areas"}
+    known = {"s_train", "metro", "letbane", "regional", "motorway", "ring",
+             "bus", "housing_areas"}
     if layer not in known:
         raise HTTPException(404, "no such layer")
     if not path.exists():
         raise HTTPException(
             503, f"layer {layer!r} not built yet - run: uv run fdb geo"
         )
-    return FileResponse(path, media_type="application/geo+json")
+    stat = path.stat()
+    body = _clipped_layer(path, (stat.st_mtime_ns, stat.st_size))
+    return Response(body, media_type="application/geo+json")
 
 
 @app.get("/api/bus/near")
 def bus_near(lat: float, lon: float, radius: int = 500):
-    """Bus routes passing within `radius` metres of a point."""
-    return JSONResponse(buses.near(lat, lon, min(radius, 3000)))
+    """Bus routes passing within `radius` metres of a point.
+
+    Measured against the whole route, drawn only where the map reaches."""
+    found = buses.near(lat, lon, min(radius, 3000))
+    return JSONResponse(clip.clip_collection(found))
 
 
 @app.get("/api/stations")
@@ -276,7 +326,10 @@ def stations():
     with read_only() as conn:
         return [
             dict(r)
-            for r in conn.execute("SELECT system, name, lat, lon FROM stations")
+            for r in conn.execute(
+                f"SELECT system, name, lat, lon FROM stations WHERE {IN_VIEW}",
+                IN_VIEW_VALUES,
+            )
         ]
 
 

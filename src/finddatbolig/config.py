@@ -50,3 +50,13 @@ MUNICIPALITIES = [
 # Deliberately a little wider than MUNICIPALITIES so routes are not clipped
 # mid-line at the edge of the area.
 OSM_BBOX = (55.35, 11.90, 56.15, 12.80)
+
+# What the map shows: south, west, north, east. Homes, stations and lines
+# outside it are scraped and measured, but never served - the alternative is a
+# screen mostly made of motorways heading off to Jutland, and clusters of homes
+# an hour past the last station.
+#
+# It runs from just south of Koege to just past Helsingoer, and from west of
+# Roskilde out into the Oeresund. Widen it here and everything follows: the
+# listings, their counts, the station markers and the drawn lines.
+VIEW_BBOX = (55.45, 11.95, 56.06, 12.75)

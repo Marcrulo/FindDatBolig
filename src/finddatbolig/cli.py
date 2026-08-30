@@ -75,7 +75,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--skip-motorways",
         action="store_true",
-        help="build only the transit layers, which need no Overpass access",
+        help="build only the transit layers, skipping the roads, which are the "
+             "only layers needing Overpass access",
     )
     p.set_defaults(func=cmd_geo)
 

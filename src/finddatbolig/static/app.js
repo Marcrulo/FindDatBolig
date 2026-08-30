@@ -1,7 +1,16 @@
 /* FindDatBolig - map, filters and the proximal-bus lookup. */
 
-const kr = n => n == null ? "—" : n.toLocaleString("da-DK") + " kr";
-const num = n => n == null ? "—" : n.toLocaleString("da-DK");
+/* Half of these numbers arrive from the database as numbers and half from the
+   URL as strings, and a string does not know how to group itself -
+   "3000000".toLocaleString() is "3000000", which is how a price range ended up
+   in the filter tags unseparated. */
+const asNumber = n => {
+  const v = typeof n === "string" ? (n.trim() === "" ? NaN : Number(n)) : n;
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+};
+
+const kr = n => asNumber(n) == null ? "—" : asNumber(n).toLocaleString("da-DK") + " kr";
+const num = n => asNumber(n) == null ? "—" : asNumber(n).toLocaleString("da-DK");
 const metres = m => m == null ? "—" : m >= 1000 ? (m / 1000).toFixed(1) + " km" : m + " m";
 // 80 metres a minute is the usual planning figure for walking.
 const walk = m => m == null ? "" : Math.max(1, Math.round(m / 80)) + " min walk";
@@ -52,22 +61,38 @@ const state = {
   listings: [],
   markers: null,      // case_id -> L.Marker, for selecting from the table
   selected: null,     // the listing whose detail panel is open
-  highlight: null,    // ring drawn around the selected house
   busLayer: null,
 };
 
-const map = L.map("map", { zoomControl: false }).setView([55.70, 12.45], 11);
+/* Esri's canvas has no tiles past z16, but a street at z16 is still a street
+   seen from too far up to tell which house is which. Two levels of upscaled
+   tiles are blurry and worth it. */
+const MAX_ZOOM = 18;
+const MAX_TILE_ZOOM = 16;
+
+const map = L.map("map", { zoomControl: false, maxZoom: MAX_ZOOM })
+  .setView([55.70, 12.45], 11);
 L.control.zoom({ position: "bottomright" }).addTo(map);
+// Distances on this map are the point of it, so it says how long a kilometre is.
+L.control.scale({ position: "bottomleft", imperial: false, maxWidth: 140 }).addTo(map);
+
+/* Roads belong under railways, however the toggles happen to be clicked: a
+   motorway ribbon is wide, and whichever layer went on last should not decide
+   which line you can see. 390 is just below Leaflet's own overlay pane. */
+map.createPane("roads");
+map.getPane("roads").style.zIndex = 390;
 // A muted base, so the line colours and markers are the only strong colour on
 // screen. Esri's grey canvas needs no API key; CARTO's tiles now do.
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas";
 L.tileLayer(`${ESRI}/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
   attribution: "Esri, HERE, Garmin &copy; OpenStreetMap | transit: Rejseplanen | listings: Boligsiden",
-  maxZoom: 16,
+  maxZoom: MAX_ZOOM,
+  maxNativeZoom: MAX_TILE_ZOOM,
 }).addTo(map);
 // Street and place names ride above the route lines so they stay readable.
 L.tileLayer(`${ESRI}/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, {
-  maxZoom: 16,
+  maxZoom: MAX_ZOOM,
+  maxNativeZoom: MAX_TILE_ZOOM,
   pane: "shadowPane",
 }).addTo(map);
 
@@ -108,6 +133,36 @@ const AREA_STYLE = {
 
 const chosen = { types: new Set(), energy: new Set(), municipalities: new Set() };
 
+/* 1500000 and 150000 look alike at a glance, and a number input cannot show a
+   thousands separator. So the money fields are text, grouped as you type in
+   the same Danish form the prices are printed in, and read back as digits. */
+const GROUPED_FIELDS = ["price_min", "price_max", "ppa_min", "ppa_max"];
+
+const digitsOnly = v => String(v ?? "").replace(/\D/g, "");
+const grouped = digits => digits === "" ? "" : Number(digits).toLocaleString("da-DK");
+
+const fieldValue = id => {
+  const v = document.getElementById(id).value;
+  return GROUPED_FIELDS.includes(id) ? digitsOnly(v) : v;
+};
+
+/* Regrouping rewrites the whole value, which would throw the caret to the end
+   in the middle of a number. The digits before the caret do not move, so
+   counting them puts it back where the typist left it. */
+function regroup(input) {
+  const caret = input.selectionStart;
+  const before = caret == null ? null : digitsOnly(input.value.slice(0, caret)).length;
+  input.value = grouped(digitsOnly(input.value));
+  if (before == null || !input.setSelectionRange) return;
+
+  let seen = 0, pos = 0;
+  while (pos < input.value.length && seen < before) {
+    if (/\d/.test(input.value[pos])) seen++;
+    pos++;
+  }
+  input.setSelectionRange(pos, pos);
+}
+
 function params() {
   const p = new URLSearchParams();
   const put = (k, v) => { if (v !== "" && v != null) p.set(k, v); };
@@ -116,14 +171,14 @@ function params() {
     "price_min", "price_max", "area_min", "area_max", "lot_min", "lot_max",
     "rooms_min", "rooms_max", "year_min", "year_max", "ppa_min", "ppa_max",
     "expense_min", "expense_max", "dom_min", "dom_max", "q",
-  ]) put(id, document.getElementById(id).value);
+  ]) put(id, fieldValue(id));
 
-  for (const id of ["s_train_max", "metro_max", "letbane_max", "regional_max", "motorway_min"]) {
+  for (const id of ["transit_max", "motorway_min"]) {
     const v = +document.getElementById(id).value;
     if (v > 0) p.set(id, v);           // 0 on the slider means "no limit"
   }
 
-  for (const id of ["balcony", "elevator", "terrace", "price_drop"]) {
+  for (const id of ["price_drop"]) {
     if (document.getElementById(id).checked) p.set(id, "true");
   }
 
@@ -232,23 +287,17 @@ async function explainEmptyResult() {
 const FILTER_LABELS = [
   { keys: ["price_min", "price_max"], label: "Price", fmt: (a, b) => range(a, b, kr) },
   { keys: ["ppa_min", "ppa_max"], label: "kr/m²", fmt: (a, b) => range(a, b, num) },
-  { keys: ["area_min", "area_max"], label: "Size", fmt: (a, b) => range(a, b, v => v + " m²") },
-  { keys: ["lot_min", "lot_max"], label: "Lot", fmt: (a, b) => range(a, b, v => v + " m²") },
+  { keys: ["area_min", "area_max"], label: "Size", fmt: (a, b) => range(a, b, v => num(v) + " m²") },
+  { keys: ["lot_min", "lot_max"], label: "Lot", fmt: (a, b) => range(a, b, v => num(v) + " m²") },
   { keys: ["rooms_min", "rooms_max"], label: "Rooms", fmt: range },
   { keys: ["year_min", "year_max"], label: "Built", fmt: range },
   { keys: ["expense_min", "expense_max"], label: "Expense", fmt: (a, b) => range(a, b, kr) },
   { keys: ["dom_min", "dom_max"], label: "Days listed", fmt: range },
-  { keys: ["s_train_max"], label: "S-train", fmt: a => "≤ " + metres(a) },
-  { keys: ["metro_max"], label: "Metro", fmt: a => "≤ " + metres(a) },
-  { keys: ["letbane_max"], label: "Letbane", fmt: a => "≤ " + metres(a) },
-  { keys: ["regional_max"], label: "Regional/IC", fmt: a => "≤ " + metres(a) },
+  { keys: ["transit_max"], label: "Public transport", fmt: a => "≤ " + metres(a) },
   { keys: ["motorway_min"], label: "From motorway", fmt: a => "≥ " + metres(a) },
   { keys: ["types"], label: "Type", fmt: (...v) => v.map(t => TYPE_NAMES[t] || t).join(", ") },
   { keys: ["energy"], label: "Energy", fmt: (...v) => v.join(", ") },
   { keys: ["municipalities"], label: "Area", fmt: (...v) => v.length + " selected" },
-  { keys: ["balcony"], label: "Balcony", fmt: () => "yes" },
-  { keys: ["elevator"], label: "Lift", fmt: () => "yes" },
-  { keys: ["terrace"], label: "Terrace", fmt: () => "yes" },
   { keys: ["price_drop"], label: "Price dropped", fmt: () => "yes" },
   { keys: ["q"], label: "Search", fmt: v => `“${v}”` },
 ];
@@ -339,21 +388,9 @@ function drawHouses() {
   houses.addLayers(markers);
 }
 
-/* Put the map on one specific house: open its cluster, ring it, and show its
-   popup. Panning to the neighbourhood and leaving the reader to guess which
-   of forty pins they clicked is not the same thing. */
+/* Put the map on one specific house: open its cluster and show its popup, so
+   the reader can see which of forty pins the panel is talking about. */
 function focusListing(listing) {
-  if (state.highlight) map.removeLayer(state.highlight);
-  state.highlight = L.circleMarker([listing.lat, listing.lon], {
-    radius: 15,
-    color: "#00a0af",
-    weight: 3,
-    opacity: 0.95,
-    fill: false,
-    className: "selected-ring",
-    interactive: false,
-  }).addTo(map);
-
   const marker = state.markers && state.markers.get(listing.case_id);
   if (marker && houses.hasLayer(marker)) {
     // Expands whatever cluster is hiding the marker, then opens its popup.
@@ -383,7 +420,7 @@ const SYSTEMS = [
   { id: "metro",    label: "Metro",    colour: "#009cd3", icon: "metro" },
   { id: "regional", label: "Regional", colour: "#7a1128", icon: "train" },
   { id: "letbane",  label: "Letbane",  colour: "#00a0af", icon: "tram" },
-  { id: "motorway", label: "Motorway", colour: "#e07a3f", icon: "road" },
+  { id: "motorway", label: "Motorway", colour: "#d9a24e", icon: "road" },
 ];
 
 /* Glyphs rather than words, so the five sit in one row and read at a glance. */
@@ -393,6 +430,36 @@ const SYSTEM_ICONS = {
   tram: '<path d="M10 2.2c3.3 0 5.5.6 5.5 2.8v7.6a2.4 2.4 0 0 1-2.4 2.4H6.9a2.4 2.4 0 0 1-2.4-2.4V5c0-2.2 2.2-2.8 5.5-2.8M6.6 5.6v3.6h6.8V5.6zM7.2 11a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4m5.6 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4"/><path d="M9.3 15.4h1.4v3.1H9.3z"/>',
   road: '<path d="M6.6 2.2h6.8l2.7 15.6h-3.8L11.3 8.4H8.7L7.5 17.8H3.7z"/><path d="M9.4 3h1.2v2.1H9.4zm0 4.4h1.2V10H9.4zm0 4.9h1.2v2.7H9.4z" fill="#171d26"/>',
 };
+
+/* A road is drawn as one: a dark casing with a paler fill through the middle,
+   the way every road atlas draws tarmac. The transit lines are single strokes
+   of saturated colour, so the two read apart at a glance without anyone having
+   to check the legend - which the old orange stroke, one more line among five,
+   did not.
+
+   The ring roads are the same ribbon a size down and a shade deeper, because
+   that is what they are: the next grade of road, not a different kind of
+   thing. Slip roads are thinner again. */
+const ROAD_CASING = "#6b4a1f";
+const MOTORWAY_STYLE = { fill: "#d9a24e", width: 5.6, link: 3 };
+const RING_STYLE = { fill: "#c98b3e", width: 4, link: 2.6 };
+
+function drawRoads(geo, group, road) {
+  const width = f => (f.properties.link ? road.link : road.width);
+  const ribbon = (colour, weight, opacity) => L.geoJSON(geo, {
+    pane: "roads",
+    style: f => ({
+      color: colour,
+      weight: weight(f),
+      opacity,
+      lineCap: "round",
+      lineJoin: "round",
+    }),
+  }).addTo(group);
+
+  ribbon(ROAD_CASING, width, 0.55);
+  ribbon(road.fill, f => width(f) - 2.4, 0.95);
+}
 
 async function loadSystems() {
   const box = document.getElementById("systems");
@@ -404,20 +471,30 @@ async function loadSystems() {
 
     const geo = await fetchJson(`/api/geo/${system.id}`);
     if (geo && geo.features) {
-      L.geoJSON(geo, {
-        style: f => ({
-          color: f.properties.colour || system.colour,
-          weight: system.id === "motorway" ? (f.properties.link ? 1.5 : 3) : 4,
-          opacity: system.id === "motorway" ? (f.properties.link ? 0.5 : 0.85) : 0.9,
-        }),
-      }).addTo(group);
+      if (system.id === "motorway") {
+        drawRoads(geo, group, MOTORWAY_STYLE);
+        // The O2-O4 rings ride along with the motorways: same toggle, because
+        // they answer the same question about where the traffic is.
+        const rings = await fetchJson("/api/geo/ring");
+        if (rings && rings.features) drawRoads(rings, group, RING_STYLE);
+      } else {
+        L.geoJSON(geo, {
+          style: f => ({
+            color: f.properties.colour || system.colour,
+            weight: 4,
+            opacity: 0.9,
+          }),
+        }).addTo(group);
+      }
     }
 
     const button = document.createElement("button");
     button.className = "system";
     button.style.setProperty("--system-colour", system.colour);
     button.setAttribute("aria-pressed", "false");
-    button.title = system.label;
+    button.title = system.id === "motorway"
+      ? "Motorways and the O2-O4 ring roads"
+      : system.label;
     button.innerHTML =
       `<svg viewBox="0 0 20 20" aria-hidden="true">${SYSTEM_ICONS[system.icon]}</svg>` +
       `<span>${system.label}</span>`;
@@ -535,8 +612,6 @@ async function showBusesNear(lat, lon) {
 function closeDetail() {
   detail.hidden = true;
   state.selected = null;
-  if (state.highlight) map.removeLayer(state.highlight);
-  state.highlight = null;
   clearBuses();
 }
 
@@ -555,14 +630,54 @@ function step(delta) {
 
 const detail = document.getElementById("detail");
 
-function proximityRow(label, colour, name, dist, square) {
-  if (dist == null) return "";
-  return `<div class="prox-row">
-    <span class="badge" style="background:${colour}">${label}</span>
-    <span>${name || "—"}</span>
-    <span class="walk">${metres(dist)} &middot; ${walk(dist)}</span>
-  </div>`;
+/* Which station you would actually walk to is a question about distance, not
+   about which company runs it - so they are listed closest first, and the
+   motorway, which is not somewhere you can go, is not among them. */
+function proximityRows(l) {
+  const rows = [
+    { badge: "S", colour: S_TRAIN_RED, name: l.nearest_s_train, dist: l.dist_s_train_m },
+    { badge: "M", colour: "#009cd3", name: l.nearest_metro, dist: l.dist_metro_m },
+    { badge: "L", colour: "#00a0af", name: l.nearest_letbane, dist: l.dist_letbane_m },
+    { badge: "R", colour: "#7a1128", name: l.nearest_regional, dist: l.dist_regional_m },
+  ].filter(r => r.dist != null).sort((a, b) => a.dist - b.dist);
+
+  if (!rows.length) return `<div class="prox-row"><span>Nothing measured yet.</span></div>`;
+
+  return rows.map(r => `<div class="prox-row">
+    <span class="badge" style="background:${r.colour}">${r.badge}</span>
+    <span>${r.name || "—"}</span>
+    <span class="walk">${metres(r.dist)} &middot; ${walk(r.dist)}</span>
+  </div>`).join("");
 }
+
+/* The Danish energy scale in its own colours, off Energistyrelsen's own house
+   marks: dark green at the top, then green, lime, yellow, gold, orange, red.
+   The letter means nothing to anyone who has not memorised the scale; the
+   colour is the scale. */
+const ENERGY_COLOURS = {
+  A: "#14803c", B: "#28b014", C: "#b7ce1b",
+  D: "#fbe212", E: "#fdc70d", F: "#f79213", G: "#e30f31",
+};
+/* The official label prints white letters the whole way down, which works at
+   poster size and not at 13px: the three light steps take dark ink instead. */
+const ENERGY_ON_LIGHT = new Set(["C", "D", "E"]);
+
+/* A2010, A2015, A2020 and the older A1 are all one step as far as this app is
+   concerned - the scale draws them in a single green, and three chips of the
+   same colour in a filter list is a distinction without a difference. */
+const energyStep = label => (label && label[0] === "A" ? "A" : label);
+
+function energyLabel(label) {
+  const step = energyStep(label);
+  const colour = ENERGY_COLOURS[step];
+  if (!colour) return label || "—";
+  const ink = ENERGY_ON_LIGHT.has(step) ? "#16202e" : "#fff";
+  return `<span class="energy" style="background:${colour};color:${ink}">${step}</span>`;
+}
+
+// A pin dropped on the exact coordinates, not a search for the street name.
+const googleMapsUrl = l =>
+  `https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lon}`;
 
 async function showDetail(caseId) {
   const l = await fetchJson("/api/listing/" + caseId);
@@ -590,27 +705,24 @@ async function showDetail(caseId) {
         <div><dt>Rooms</dt><dd>${num(l.rooms)}</dd></div>
         <div><dt>Floors</dt><dd>${num(l.floors)}</dd></div>
         <div><dt>Built</dt><dd>${l.year_built || "—"}</dd></div>
-        <div><dt>Energy</dt><dd>${l.energy_label || "—"}</dd></div>
+        <div><dt>Energy</dt><dd>${energyLabel(l.energy_label)}</dd></div>
         <div><dt>Monthly expense</dt><dd>${num(l.monthly_expense)} kr</dd></div>
         <div><dt>Net mortgage</dt><dd>${num(l.net_mortgage)} kr</dd></div>
         <div><dt>Days listed</dt><dd>${num(l.days_on_market)}</dd></div>
         <div><dt>Price change</dt><dd>${l.price_change_pct ? l.price_change_pct + " %" : "None"}</dd></div>
         <div><dt>Public valuation</dt><dd>${num(l.latest_valuation)} kr</dd></div>
         <div><dt>Council tax</dt><dd>${l.council_tax_pct ?? "—"} %</dd></div>
+        <div><dt>To motorway</dt><dd>${metres(l.dist_motorway_m)}</dd></div>
       </dl>
 
       <h2 class="eyebrow">Nearest transit</h2>
-      <div class="proximity">
-        ${proximityRow("S", S_TRAIN_RED, l.nearest_s_train, l.dist_s_train_m)}
-        ${proximityRow("M", "#009cd3", l.nearest_metro, l.dist_metro_m)}
-        ${proximityRow("L", "#00a0af", l.nearest_letbane, l.dist_letbane_m, true)}
-        ${proximityRow("R", "#7a1128", l.nearest_regional, l.dist_regional_m)}
-        ${proximityRow("MW", "#e07a3f", "Motorway", l.dist_motorway_m, true)}
+      <div class="proximity">${proximityRows(l)}</div>
+      <p class="detail-desc">Listed by ${l.realtor || "—"}</p>
+      <div class="detail-links">
+        ${l.case_url ? `<a class="detail-link" href="${l.case_url}" target="_blank" rel="noopener">Open at the agent</a>` : ""}
+        ${l.lat != null ? `<a class="detail-link ghost-link" href="${googleMapsUrl(l)}"
+             target="_blank" rel="noopener">Google Maps</a>` : ""}
       </div>
-      ${l.title ? `<h2 class="eyebrow" style="margin-top:18px">${l.title}</h2>` : ""}
-      <p class="detail-desc">${(l.description || "").slice(0, 900)}</p>
-      <p class="detail-desc" style="margin-top:10px">Listed by ${l.realtor || "—"}</p>
-      ${l.case_url ? `<a class="detail-link" href="${l.case_url}" target="_blank" rel="noopener">Open at the agent</a>` : ""}
     </div>`;
 
   document.getElementById("detail-close").onclick = closeDetail;
@@ -636,7 +748,7 @@ const COLUMNS = [
   ["lot_area", "Lot", true, num],
   ["rooms", "Rooms", true, num],
   ["year_built", "Built", true, v => v || "—"],
-  ["energy_label", "Energy", false],
+  ["energy_label", "Energy", false, energyStep],
   ["dist_s_train_m", "S-train", true, metres],
   ["dist_metro_m", "Metro", true, metres],
   ["dist_letbane_m", "Letbane", true, metres],
@@ -704,6 +816,15 @@ function drawTable() {
 
 async function init() {
   const meta = await (await fetch("/api/meta")).json();
+
+  /* The API serves one rectangle of the country and nothing outside it, so the
+     map opens on that rectangle: no panning out to a coastline with no homes
+     on it, no lines running off to Jutland. */
+  if (meta.view_bbox) {
+    const [south, west, north, east] = meta.view_bbox;
+    map.fitBounds([[south, west], [north, east]]);
+  }
+
   document.getElementById("brand-sub").textContent =
     `${num(meta.bounds.total)} homes · scraped ${(meta.bounds.updated_at || "").slice(0, 10)}`;
 
@@ -719,7 +840,12 @@ async function init() {
     el.addEventListener("input", refresh);
   }
 
-  for (const id of ["s_train_max", "metro_max", "letbane_max", "regional_max", "motorway_min"]) {
+  for (const id of GROUPED_FIELDS) {
+    const input = document.getElementById(id);
+    input.addEventListener("input", () => regroup(input));
+  }
+
+  for (const id of ["transit_max", "motorway_min"]) {
     const input = document.getElementById(id);
     const out = document.getElementById(id + "_out");
     // The motorway slider reads the other way round - a minimum distance.
@@ -757,6 +883,8 @@ async function init() {
      sit on top of it. They belong to the map, so they go away with it. */
   const setTableView = on => {
     document.getElementById("table-view").hidden = !on;
+    // Sorting only shows in the table, which is where the sorted rows are.
+    document.getElementById("sort").hidden = !on;
     document.body.classList.toggle("table-open", on);
     tableBtn.classList.toggle("active", on);
     mapBtn.classList.toggle("active", !on);
@@ -827,8 +955,19 @@ function buildChips(containerId, items) {
   }
 }
 
+/* Links made before the four transit sliders became one still name a system
+   apiece. The loosest of them is what the single slider would have asked for,
+   so that is what it is set to. */
+const LEGACY_TRANSIT = ["s_train_max", "metro_max", "letbane_max", "regional_max"];
+
 function restoreFromUrl() {
   const p = new URLSearchParams(location.search);
+
+  if (!p.has("transit_max")) {
+    const old = LEGACY_TRANSIT.map(k => +p.get(k)).filter(v => v > 0);
+    if (old.length) p.set("transit_max", Math.max(...old));
+  }
+  LEGACY_TRANSIT.forEach(k => p.delete(k));
 
   const sortSelect = document.getElementById("sort");
   // `sort` and `desc` are the older, split form of the same thing, still

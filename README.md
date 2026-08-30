@@ -28,16 +28,18 @@ will have built anyway, and re-running later picks up just the missing piece.
 
 Price, price per m², living area, lot size, rooms, year built, energy label,
 monthly expense, days on market, price drops, property type, municipality,
-balcony / lift / terrace, and free text over address and headline.
+and free text over address and headline.
 
 On top of that, every listing carries a precomputed straight-line distance to
 the nearest S-train, Metro, Letbane and regional/IC station, and to the nearest
 motorway. Those drive the distance sliders, so "villas within 800 m of an
 S-train" is a single query.
 
-The four public-transport sliders are alternatives, combined with **or**: a home
-300 m from a Metro is well connected whether or not it is also near an S-train,
-and requiring all of them at once would only ever match interchanges.
+Public transport is one slider, not four. A home 300 m from a Metro is well
+connected whether or not it is also near an S-train, so the slider asks about
+the closest station of any system — S-train, Metro, Letbane or Regional/IC.
+The per-system parameters (`s_train_max` and friends) still work, so older
+links keep their meaning; the app folds them into the single slider on load.
 
 The motorway slider runs the other way round to the rest: it sets a *minimum*
 distance, because a motorway is something to be far from. The measurement is
@@ -53,12 +55,45 @@ rather than leaving you to guess which of a dozen controls is to blame.
 Keyboard: `j` and `k` walk through the results in their current sort order,
 `/` jumps to the search box, `Escape` closes the panel.
 
+Open a home and its nearest stations are listed closest first, whichever system
+they belong to — that, and not the operator, is what decides which one you
+would actually walk to. The distance to a motorway sits with the other figures
+instead, because a motorway is not somewhere you can go. The energy label wears
+its own step on the Danish scale, dark green through to red, and a Google Maps
+link drops a pin on the exact coordinates rather than searching for the street.
+
+A2010, A2015, A2020 and the older A1 are one step here, shown and filtered as
+plain A: the official scale draws them in a single green, so four chips of the
+same colour would be a distinction without a difference.
+
 ## The map
+
+The map covers one rectangle — roughly Koege to Helsingoer, and Roskilde out
+into the Oeresund. The scrape reaches wider than that on purpose, so routes are
+not cut at the source, but nothing outside the rectangle is ever served: homes,
+station markers, lines and the counts beside the filters all describe the same
+area. A motorway that runs out of it is cut at the edge rather than drawn off
+towards Jutland. The rectangle is `VIEW_BBOX` in `config.py`; widen it and
+everything follows.
 
 Five systems — S-train, Metro, Regional/IC, Letbane and motorways — each have
 one icon toggle. The individual lines keep their own colours once drawn, but
 they arrive and leave together: you either want the S-tog network on the map or
 you do not.
+
+Motorways are drawn as roads rather than as a sixth coloured line: a dark
+casing with a paler fill down the middle, the way an atlas draws tarmac, and on
+their own pane underneath the railways so that whichever layer was switched on
+last does not decide what you can see. The O2, O3 and O4 ring roads ride along
+with them on the same toggle, a size down and a shade deeper, because that is
+what they are — the next grade of road, not a different kind of thing. They are
+built as their own layer (`data/geo/ring.geojson`) rather than added to the
+motorways, because `dist_motorway_m` is measured off the motorway file and a
+ring road through Herlev is not a motorway.
+
+The map zooms two levels past the tiles: Esri's canvas stops at z16, so the
+last two are upscaled and blurry, which still beats not being able to see which
+house is which. A scale bar sits in the bottom-left corner, in metres.
 
 Bus routes work differently. Drawing all 300-odd of them at once is unreadable,
 so instead you click a spot on the map (or press "Show bus routes near this

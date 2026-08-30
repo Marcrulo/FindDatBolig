@@ -150,6 +150,7 @@ body.filters-collapsed .view-toggle { left: 108px; }
 
 input[type="number"],
 input[type="search"],
+input[type="text"],
 select {
   width: 100%;
   padding: 7px 9px;
@@ -195,12 +196,6 @@ button:focus-visible {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
-.slider-note {
-  margin: 2px 0 0;
-  font-size: 11.5px;
-  color: var(--text-dim);
-}
-
 .slider input[type="range"] {
   width: 100%;
   accent-color: var(--accent);
@@ -289,13 +284,6 @@ main { position: relative; height: 100vh; }
 }
 
 .layer-check { font-size: 12.5px; color: var(--text-dim); }
-.hint {
-  margin: 10px 0 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-dim);
-}
-.hint select { width: auto; padding: 2px 4px; font-size: 12px; margin-top: 4px; }
 
 .bus-result {
   margin-top: 10px;
@@ -313,8 +301,6 @@ main { position: relative; height: 100vh; }
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
-/* The ring marking the selected house. It pulses once on selection so the eye
-   catches where the map jumped to, then holds still. */
 .area-tag {
   display: inline-block;
   font-family: "Barlow Condensed", sans-serif;
@@ -326,30 +312,6 @@ main { position: relative; height: 100vh; }
   border-radius: 3px;
   padding: 2px 7px;
   margin-bottom: 6px;
-}
-
-.selected-ring {
-  animation: ring-in 0.45s ease-out;
-}
-@keyframes ring-in {
-  from { stroke-opacity: 0; stroke-width: 12; }
-  to   { stroke-opacity: 0.95; stroke-width: 3; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .area-tag {
-  display: inline-block;
-  font-family: "Barlow Condensed", sans-serif;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: #fff;
-  border-radius: 3px;
-  padding: 2px 7px;
-  margin-bottom: 6px;
-}
-
-.selected-ring { animation: none; }
 }
 
 .bus-badge {
@@ -385,6 +347,20 @@ main { position: relative; height: 100vh; }
   font-weight: 600;
 }
 .view-toggle select { width: auto; }
+
+/* Leaflet's scale bar, in the same dark furniture as the other map controls. */
+.leaflet-control-scale-line {
+  background: rgba(23, 29, 38, 0.9);
+  border: 1px solid var(--edge);
+  border-top: none;
+  color: var(--text);
+  font-family: "Barlow Condensed", sans-serif;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-shadow: none;
+  padding: 1px 6px 2px;
+  line-height: 1.35;
+}
 
 /* ---------- table view ---------- */
 
@@ -476,6 +452,20 @@ tbody tr:hover { background: var(--panel-2); }
 }
 .spec dd { margin: 1px 0 0; font-variant-numeric: tabular-nums; font-weight: 600; }
 
+/* The energy label wears the scale's own colour, so A2020 and G are told
+   apart without reading them. */
+.energy {
+  display: inline-block;
+  min-width: 34px;
+  text-align: center;
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-family: "Barlow Condensed", sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
 /* The proximity strip: which lines you can actually reach from this house. */
 .proximity { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
 .prox-row {
@@ -489,9 +479,9 @@ tbody tr:hover { background: var(--panel-2); }
 .prox-row .walk { color: var(--text-dim); margin-left: auto; }
 
 .detail-desc { font-size: 13px; line-height: 1.6; color: #c2ccd8; }
+.detail-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .detail-link {
   display: inline-block;
-  margin-top: 14px;
   background: var(--accent);
   color: #04252a;
   font-weight: 600;
@@ -499,6 +489,13 @@ tbody tr:hover { background: var(--panel-2); }
   border-radius: 6px;
   text-decoration: none;
 }
+/* Leaving for Google Maps is a smaller errand than leaving for the agent. */
+.detail-link.ghost-link {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--edge);
+}
+.detail-link.ghost-link:hover { border-color: var(--accent); color: var(--accent); }
 
 /* ---------- map markers ---------- */
 

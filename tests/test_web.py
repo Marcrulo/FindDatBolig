@@ -64,6 +64,21 @@ def test_transit_sliders_are_alternatives_not_requirements(client):
     assert ids(client.get("/api/listings?s_train_max=500&metro_max=500")) == {"a", "c"}
 
 
+def test_one_slider_sets_the_ceiling_for_every_system(client):
+    """The four sliders became one: it asks for the closest station of any
+    system, which is the question the four were being used to ask."""
+    # a is 200 m from an S-train, c is 250 m from a Metro, b is far from both.
+    assert ids(client.get("/api/listings?transit_max=300")) == {"a", "c"}
+    assert ids(client.get("/api/listings?transit_max=100")) == set()
+    assert ids(client.get("/api/listings?transit_max=5000")) == {"a", "b", "c"}
+
+
+def test_a_link_from_before_the_sliders_merged_still_works(client):
+    assert ids(client.get("/api/listings?s_train_max=1000")) == {"a", "c"}
+    # A per-system limit wins over the general one for its own system.
+    assert ids(client.get("/api/listings?transit_max=100&s_train_max=1000")) == {"a", "c"}
+
+
 def test_one_transit_slider_on_its_own_still_narrows(client):
     assert ids(client.get("/api/listings?s_train_max=500")) == {"a"}
     assert ids(client.get("/api/listings?metro_max=500")) == {"c"}
@@ -173,6 +188,82 @@ def test_regional_trains_join_the_transit_or_group(client, conn):
     assert ids(client.get("/api/listings?regional_max=500")) == {"b"}
     # And it widens the OR group rather than narrowing it.
     assert ids(client.get("/api/listings?s_train_max=500&regional_max=500")) == {"a", "b"}
+
+
+def test_the_energy_filter_takes_every_a_step(client, conn):
+    """A2010, A2015 and A2020 are one green on the scale and one chip in the
+    filter, so asking for A has to find all of them."""
+    conn.execute(
+        "INSERT INTO listings (case_id, energy_label, price, lat, lon) "
+        "VALUES ('a2020', 'A2020', 1000000, 55.7, 12.5), "
+        "       ('a1', 'A1', 1000000, 55.7, 12.5)"
+    )
+    conn.commit()
+    # "b" is the plain A in the fixture rows.
+    assert ids(client.get("/api/listings?energy=A")) == {"b", "a2020", "a1"}
+    assert ids(client.get("/api/listings?energy=A&energy=C")) == {"a", "b", "a2020", "a1"}
+    assert ids(client.get("/api/listings?energy=C")) == {"a"}
+
+
+def test_meta_offers_one_chip_for_the_whole_a_step(client, conn):
+    conn.execute(
+        "INSERT INTO listings (case_id, energy_label, price, lat, lon) "
+        "VALUES ('a2020', 'A2020', 1000000, 55.7, 12.5)"
+    )
+    conn.commit()
+    assert client.get("/api/meta").json()["energy"] == ["A", "B", "C"]
+
+
+def test_a_home_outside_the_map_area_is_never_served(client, conn):
+    """The map draws one rectangle of the country; a home outside it does not
+    exist as far as the app is concerned, not even in the totals."""
+    conn.execute(
+        "INSERT INTO listings (case_id, address, price, lat, lon) "
+        "VALUES ('far', 'Skagen 1', 2000000, 57.7, 10.6)"
+    )
+    conn.commit()
+    body = client.get("/api/listings").json()
+    assert {l["case_id"] for l in body["listings"]} == {"a", "b", "c"}
+    assert body["total"] == 3
+
+
+def test_the_counts_in_meta_describe_the_same_area(client, conn):
+    conn.execute(
+        "INSERT INTO listings (case_id, municipality, municipality_slug, "
+        "address_type, price, lat, lon) "
+        "VALUES ('far', 'Skagen', 'skagen', 'villa', 2000000, 57.7, 10.6)"
+    )
+    conn.commit()
+    meta = client.get("/api/meta").json()
+    assert "skagen" not in {m["value"] for m in meta["municipalities"]}
+    assert meta["bounds"]["total"] == 3
+
+
+def test_meta_tells_the_front_end_which_area_to_open_on(client):
+    assert client.get("/api/meta").json()["view_bbox"] == list(web.VIEW_BBOX)
+
+
+def test_stations_outside_the_map_area_are_left_out(client, conn):
+    conn.execute(
+        "INSERT INTO stations (system, name, lat, lon) "
+        "VALUES ('s_train', 'Inside', 55.7, 12.5), "
+        "       ('s_train', 'Skagen', 57.7, 10.6)"
+    )
+    conn.commit()
+    assert [s["name"] for s in client.get("/api/stations").json()] == ["Inside"]
+
+
+def test_the_ring_roads_are_a_map_layer_of_their_own(client, tmp_path, monkeypatch):
+    """O2-O4 are drawn with the motorways but stored apart, because
+    dist_motorway_m is measured off the motorway file."""
+    monkeypatch.setattr(web, "GEO_DIR", tmp_path)
+    (tmp_path / "ring.geojson").write_text(
+        '{"type":"FeatureCollection","features":[{"type":"Feature",'
+        '"properties":{"ref":"O3"},"geometry":{"type":"LineString",'
+        '"coordinates":[[12.4,55.7],[12.5,55.7]]}}]}'
+    )
+    body = client.get("/api/geo/ring").json()
+    assert [f["properties"]["ref"] for f in body["features"]] == ["O3"]
 
 
 def test_the_regional_layer_is_a_known_map_layer(client):

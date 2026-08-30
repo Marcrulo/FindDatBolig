@@ -55,7 +55,8 @@ globalThis.fetch = async (url) => {
   asked.push(String(url).split("?")[0]);
   const body =
     url.includes("/api/meta")
-      ? { types: [], municipalities: [], energy: [], bounds: { total: 0 }, layers: [] }
+      ? { types: [], municipalities: [], energy: [], bounds: { total: 0 }, layers: [],
+          view_bbox: [55.45, 11.95, 56.06, 12.75] }
       : url.includes("/api/listings")
       ? { total: 1, returned: 1, listings: [{ case_id: "a", lat: 55.7, lon: 12.5, price: 1 }] }
       : url.includes("/api/geo")
