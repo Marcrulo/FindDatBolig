@@ -41,6 +41,14 @@
         <input type="number" id="ppa_max" placeholder="kr/m² to">
       </div>
       <label class="check"><input type="checkbox" id="price_drop"> Price has dropped</label>
+
+      <figure class="dist" id="dist" hidden>
+        <figcaption class="eyebrow">Price per m² across these results</figcaption>
+        <svg id="dist-svg" viewBox="0 0 260 62" preserveAspectRatio="none"
+             role="img" aria-labelledby="dist-desc"></svg>
+        <p id="dist-desc" class="dist-ends"><span id="dist-lo"></span><span id="dist-hi"></span></p>
+        <p id="dist-note" class="dist-note"></p>
+      </figure>
     </section>
 
     <section class="group">

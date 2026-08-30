@@ -362,15 +362,25 @@ function renderActiveFilters() {
    almost nothing: what counts as expensive depends on what you are looking
    at, so the scale follows the current results and the legend says what the
    ends mean. */
-const PPA_COLOURS = ["#2a9d8f", "#8ab17d", "#e9c46a", "#f4a261", "#e05c3e"];
+/* One hue, light to dark, so the steps read as an order rather than as five
+   unrelated colours - and magenta because every other hue on this map already
+   belongs to a line. Two sets of steps from the same hue: the markers sit on
+   a pale grey basemap, the histogram on the dark sidebar, and a ramp that
+   clears one surface disappears into the other. Both were checked against
+   their own background rather than eyeballed. */
+const PPA_COLOURS = ["#c25f97", "#9c3c72", "#71234e", "#4e1436", "#2c0a1e"];
+const PPA_COLOURS_DARK = ["#f7c9e0", "#ea9cc4", "#d873a5", "#c25f97", "#9c3c72"];
+
+function ppaBand(value, scale) {
+  if (!scale || value == null) return null;
+  const [lo, hi] = scale;
+  const t = hi > lo ? (value - lo) / (hi - lo) : 0;
+  return Math.min(4, Math.max(0, Math.floor(t * 5)));
+}
 
 function ppaColour(listing) {
-  const scale = state.ppaScale;
-  const v = listing.price_per_area;
-  if (!scale || v == null) return "#7a869a";
-  const [lo, hi] = scale;
-  const t = hi > lo ? (v - lo) / (hi - lo) : 0;
-  return PPA_COLOURS[Math.min(PPA_COLOURS.length - 1, Math.max(0, Math.floor(t * 5)))];
+  const band = ppaBand(listing.price_per_area, state.ppaScale);
+  return band == null ? "#7a869a" : PPA_COLOURS[band];
 }
 
 function pinIcon(listing) {
@@ -392,6 +402,94 @@ function updatePpaScale(listings) {
   state.ppaScale = [at(0.05), at(0.95)];
   document.getElementById("legend-lo").textContent = num(at(0.05));
   document.getElementById("legend-hi").textContent = num(at(0.95));
+  drawDistribution(values);
+}
+
+/* ---------- price-per-m2 distribution ---------- */
+
+const DIST = { w: 260, h: 62, floor: 50, bins: 26, gap: 2 };
+
+/* A histogram of what the current filters actually returned. The filters say
+   what you asked for; this says what is out there - whether 45,000 kr/m2 is
+   ordinary or the cheap end depends entirely on which homes you are looking
+   at, and no fixed threshold can tell you that. */
+function drawDistribution(values) {
+  const fig = document.getElementById("dist");
+  const svg = document.getElementById("dist-svg");
+  if (values.length < 20) { fig.hidden = true; return; }
+  fig.hidden = false;
+
+  const at = q => values[Math.floor(q * (values.length - 1))];
+  // Clamped to the 1st-99th percentile: a handful of extreme homes would
+  // otherwise squash everything else into the first bin.
+  const lo = at(0.01), hi = at(0.99);
+  const counts = new Array(DIST.bins).fill(0);
+  for (const v of values) {
+    const t = hi > lo ? (v - lo) / (hi - lo) : 0;
+    counts[Math.min(DIST.bins - 1, Math.max(0, Math.floor(t * DIST.bins)))]++;
+  }
+  const peak = Math.max(...counts);
+  const bw = DIST.w / DIST.bins;
+
+  state.dist = { lo, hi, counts, values };
+
+  svg.innerHTML = counts.map((n, i) => {
+    const height = peak ? (n / peak) * DIST.floor : 0;
+    const x = i * bw;
+    const mid = lo + ((i + 0.5) / DIST.bins) * (hi - lo);
+    const band = ppaBand(mid, state.ppaScale) ?? 0;
+    // 4px rounded top on the data end, square where it meets the baseline.
+    const from = Math.round(lo + (i / DIST.bins) * (hi - lo));
+    const to = Math.round(lo + ((i + 1) / DIST.bins) * (hi - lo));
+    // The end bins also hold everything clamped in from beyond the domain,
+    // so they should not claim to be an ordinary slice of it.
+    const label = i === 0 ? `under ${num(to)}`
+      : i === DIST.bins - 1 ? `${num(from)} and above`
+      : `${num(from)}–${num(to)}`;
+    return `<path d="${barPath(x, DIST.floor - height, bw - DIST.gap, height)}"
+              fill="${PPA_COLOURS_DARK[band]}"><title>${label} kr/m² · ${n} home${n === 1 ? "" : "s"}</title></path>`;
+  }).join("") + `<line x1="0" y1="${DIST.floor}" x2="${DIST.w}" y2="${DIST.floor}"
+                   stroke="#2c3644" stroke-width="1"/>`;
+
+  document.getElementById("dist-lo").textContent = num(Math.round(lo));
+  document.getElementById("dist-hi").textContent = num(Math.round(hi)) + " kr/m²";
+  markDistribution(state.selected);
+}
+
+/* A rounded-top bar: square where it meets the baseline, 4px radius on the
+   data end, and never a radius taller than the bar itself. */
+function barPath(x, y, w, h) {
+  const r = Math.min(4, h, w / 2);
+  if (h <= 0) return "";
+  return `M${x},${y + h} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} `
+       + `Q${x + w},${y} ${x + w},${y + r} V${y + h} Z`;
+}
+
+/* Where the open home sits in that distribution, as a line and a percentile.
+   The percentile is the part that answers the question. */
+function markDistribution(listing) {
+  const svg = document.getElementById("dist-svg");
+  const note = document.getElementById("dist-note");
+  svg.querySelectorAll(".dist-marker").forEach(el => el.remove());
+  if (!listing || !state.dist || listing.price_per_area == null) {
+    note.textContent = "";
+    return;
+  }
+
+  const { lo, hi, values } = state.dist;
+  const v = listing.price_per_area;
+  const x = Math.max(1, Math.min(DIST.w - 1,
+    ((v - lo) / (hi - lo)) * DIST.w));
+  const below = values.filter(o => o < v).length;
+  const pct = Math.round((below / values.length) * 100);
+
+  svg.insertAdjacentHTML("beforeend",
+    `<line class="dist-marker" x1="${x}" y1="0" x2="${x}" y2="${DIST.floor + 4}"
+       stroke="#00a0af" stroke-width="2" stroke-linecap="round"/>`);
+  note.innerHTML = `This home: <b>${num(v)} kr/m²</b> — ` +
+    (pct <= 50
+      ? `cheaper than ${100 - pct}% of these results`
+      : `dearer than ${pct}% of these results`);
 }
 
 function drawHouses() {
@@ -584,6 +682,7 @@ async function showBusesNear(lat, lon) {
 function closeDetail() {
   detail.hidden = true;
   state.selected = null;
+  markDistribution(null);
   if (state.highlight) map.removeLayer(state.highlight);
   state.highlight = null;
   clearBuses();
@@ -680,6 +779,7 @@ async function showDetail(caseId) {
   document.getElementById("detail-prev").onclick = () => step(-1);
   document.getElementById("detail-next").onclick = () => step(1);
 
+  markDistribution(l);
   focusListing(l);
   showBusesNear(l.lat, l.lon);
 }
@@ -702,8 +802,45 @@ const COLUMNS = [
   ["days_on_market", "Days", true, num],
 ];
 
+// Columns the API can sort on. The rest stay plain headers rather than
+// looking clickable and doing nothing.
+const SORTABLE_COLUMNS = new Set([
+  "price", "price_per_area", "housing_area", "lot_area", "rooms",
+  "year_built", "days_on_market", "dist_s_train_m", "dist_metro_m",
+  "dist_letbane_m",
+]);
+
+/* Clicking a header sorts by it, and clicking again reverses. The sort is
+   the one the API applies, so it orders the whole result set and not just
+   the rows already drawn - and the dropdown follows along, because two
+   controls disagreeing about the sort is worse than one. */
+function sortByColumn(key) {
+  const select = document.getElementById("sort");
+  const asc = key, desc = key + ":desc";
+  const has = v => [...select.options].some(o => o.value === v);
+  let next;
+  if (select.value === asc && has(desc)) next = desc;
+  else if (select.value === desc && has(asc)) next = asc;
+  else next = has(asc) ? asc : desc;
+
+  if (!has(next)) {
+    // Not every column has an option; add one so the dropdown stays honest.
+    const label = COLUMNS.find(c => c[0] === key)[1];
+    select.add(new Option(label + (next.endsWith(":desc") ? ", high to low" : ", low to high"), next));
+  }
+  select.value = next;
+  load();
+}
+
 function drawTable() {
-  const head = `<th class="star-col"></th>` + COLUMNS.map(c => `<th>${c[1]}</th>`).join("");
+  const current = document.getElementById("sort").value.split(":");
+  const head = `<th class="star-col"></th>` + COLUMNS.map(([key, label]) => {
+    if (!SORTABLE_COLUMNS.has(key)) return `<th>${label}</th>`;
+    const on = current[0] === key;
+    const arrow = on ? (current[1] === "desc" ? " ▾" : " ▴") : "";
+    return `<th class="sortable${on ? " on" : ""}" data-sort="${key}"
+             title="Sort by ${label}">${label}${arrow}</th>`;
+  }).join("");
   const rows = state.listings.map(l =>
     `<tr data-id="${l.case_id}">` +
     `<td class="star-col"><button class="row-star${shortlist.has(l.case_id) ? " on" : ""}"
@@ -722,6 +859,9 @@ function drawTable() {
       if (e.target.closest(".row-star")) return;
       showDetail(tr.dataset.id);
     };
+  });
+  view.querySelectorAll("th.sortable").forEach(th => {
+    th.onclick = () => sortByColumn(th.dataset.sort);
   });
   view.querySelectorAll(".row-star").forEach(b => {
     b.onclick = () => {

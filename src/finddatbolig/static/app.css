@@ -435,6 +435,10 @@ th {
   color: var(--text-dim);
 }
 td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover { color: var(--text); }
+th.sortable.on { color: var(--accent); }
 tbody tr { cursor: pointer; }
 tbody tr:hover { background: var(--panel-2); }
 
@@ -728,11 +732,11 @@ th.star-col, td.star-col { width: 26px; padding-left: 8px; padding-right: 0; }
 .legend .eyebrow { margin-bottom: 5px; }
 .legend-scale { display: flex; height: 7px; border-radius: 4px; overflow: hidden; }
 .legend-scale i { flex: 1; }
-.legend-scale i:nth-child(1) { background: #2a9d8f; }
-.legend-scale i:nth-child(2) { background: #8ab17d; }
-.legend-scale i:nth-child(3) { background: #e9c46a; }
-.legend-scale i:nth-child(4) { background: #f4a261; }
-.legend-scale i:nth-child(5) { background: #e05c3e; }
+.legend-scale i:nth-child(1) { background: #c25f97; }
+.legend-scale i:nth-child(2) { background: #9c3c72; }
+.legend-scale i:nth-child(3) { background: #71234e; }
+.legend-scale i:nth-child(4) { background: #4e1436; }
+.legend-scale i:nth-child(5) { background: #2c0a1e; }
 .legend-ends {
   display: flex;
   justify-content: space-between;
@@ -744,4 +748,41 @@ th.star-col, td.star-col { width: 26px; padding-left: 8px; padding-right: 0; }
 
 @media (max-width: 860px) {
   .active-filters { right: 12px; top: 108px; }
+}
+
+
+/* ---------- price-per-m2 distribution ---------- */
+
+.dist { margin: 14px 0 0; }
+.dist figcaption { margin-bottom: 6px; }
+
+#dist-svg {
+  width: 100%;
+  height: 62px;
+  display: block;
+  overflow: visible;
+}
+#dist-svg path { transition: opacity 0.12s; }
+#dist-svg:hover path { opacity: 0.55; }
+#dist-svg path:hover { opacity: 1; }
+
+.dist-ends {
+  display: flex;
+  justify-content: space-between;
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.dist-note {
+  margin: 7px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+.dist-note b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  #dist-svg path { transition: none; }
 }
