@@ -50,12 +50,8 @@ removes it. When nothing matches, the app asks the server what the result
 would be without each filter in turn and offers you the one that helps most,
 rather than leaving you to guess which of a dozen controls is to blame.
 
-Star homes to build a shortlist; it lives in the browser and survives a
-reload. `★` in the toolbar shows only starred homes, ignoring the filters.
-
 Keyboard: `j` and `k` walk through the results in their current sort order,
-`s` stars the open home, `/` jumps to the search box, `Escape` closes the
-panel.
+`/` jumps to the search box, `Escape` closes the panel.
 
 ## The map
 

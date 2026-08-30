@@ -46,27 +46,6 @@ const BUS_YELLOW = "#f5c400";
 // The S-tog roundel is red, whatever colour an individual line happens to be.
 const S_TRAIN_RED = "#e22226";
 
-/* Homes you have starred. Kept in the browser: it is a personal shortlist,
-   and there is no account to attach it to. */
-const shortlist = {
-  ids: new Set(),
-  load() {
-    try {
-      this.ids = new Set(JSON.parse(localStorage.getItem("shortlist") || "[]"));
-    } catch { this.ids = new Set(); }
-  },
-  save() {
-    try { localStorage.setItem("shortlist", JSON.stringify([...this.ids])); } catch {}
-  },
-  toggle(id) {
-    this.ids.has(id) ? this.ids.delete(id) : this.ids.add(id);
-    this.save();
-    document.getElementById("shortlist-count").textContent = this.ids.size;
-    return this.ids.has(id);
-  },
-  has(id) { return this.ids.has(id); },
-};
-
 const state = {
   lines: {},          // ref -> {layer, colour, on}
   layerGroups: {},    // ref -> L.LayerGroup
@@ -75,7 +54,6 @@ const state = {
   selected: null,     // the listing whose detail panel is open
   highlight: null,    // ring drawn around the selected house
   busLayer: null,
-  showingShortlist: false,
 };
 
 const map = L.map("map", { zoomControl: false }).setView([55.70, 12.45], 11);
@@ -114,7 +92,6 @@ const houses = L.markerClusterGroup({
 map.addLayer(houses);
 
 const stationLayer = L.layerGroup().addTo(map);
-
 const areaLayer = L.layerGroup();
 
 /* The four official lists, least to most severe. One hue, deepening, so the
@@ -160,14 +137,6 @@ function params() {
 
 /* The API takes sort and desc as separate parameters. */
 function apiParams() {
-  if (state.showingShortlist) {
-    const p = new URLSearchParams();
-    // An empty shortlist must not fall through to "no filters, show all".
-    p.append("ids", "");
-    for (const id of shortlist.ids) p.append("ids", id);
-    p.set("sort", "price");
-    return p;
-  }
   const p = params();
   const [sort, dir] = (p.get("order") || "price").split(":");
   p.delete("order");
@@ -210,11 +179,7 @@ async function load() {
   if (!document.getElementById("table-view").hidden) drawTable();
 
   if (data.total > 0) clearStatus();
-  else if (state.showingShortlist) {
-    setStatus("Nothing starred yet. Open a home and press <code>s</code>, or click ☆ in the table.");
-  } else {
-    await explainEmptyResult();
-  }
+  else await explainEmptyResult();
 }
 
 function setStatus(html) {
@@ -326,13 +291,6 @@ function clearKeys(keys) {
    sight. This keeps every active one visible, and removable, over the map. */
 function renderActiveFilters() {
   const bar = document.getElementById("active-filters");
-  // The shortlist deliberately ignores the filters, so showing them here
-  // would claim they are narrowing a list they have no part in.
-  if (state.showingShortlist) {
-    bar.hidden = false;
-    bar.innerHTML = `<span class="active-chip static">★ Shortlist &mdash; filters not applied</span>`;
-    return;
-  }
   const active = activeFilters();
   if (!active.length) { bar.hidden = true; bar.innerHTML = ""; return; }
 
@@ -351,10 +309,6 @@ function renderActiveFilters() {
 
 /* ---------- houses on the map ---------- */
 
-/* Five steps from cheap to dear, by price per m2. A fixed threshold told you
-   almost nothing: what counts as expensive depends on what you are looking
-   at, so the scale follows the current results and the legend says what the
-   ends mean. */
 /* A house, drawn once and reused for every listing: a gable and a body, in a
    single colour. Nothing about a home's price or size is encoded in the mark,
    so nothing about it varies. */
@@ -371,6 +325,170 @@ function pinIcon() {
   });
 }
 
+
+function drawHouses() {
+  houses.clearLayers();
+  state.markers = new Map();
+  const markers = state.listings.map(l => {
+    const m = L.marker([l.lat, l.lon], { icon: pinIcon() });
+    m.bindPopup(() => popupHtml(l), { closeButton: false });
+    m.on("click", () => showDetail(l.case_id));
+    state.markers.set(l.case_id, m);
+    return m;
+  });
+  houses.addLayers(markers);
+}
+
+/* Put the map on one specific house: open its cluster, ring it, and show its
+   popup. Panning to the neighbourhood and leaving the reader to guess which
+   of forty pins they clicked is not the same thing. */
+function focusListing(listing) {
+  if (state.highlight) map.removeLayer(state.highlight);
+  state.highlight = L.circleMarker([listing.lat, listing.lon], {
+    radius: 15,
+    color: "#00a0af",
+    weight: 3,
+    opacity: 0.95,
+    fill: false,
+    className: "selected-ring",
+    interactive: false,
+  }).addTo(map);
+
+  const marker = state.markers && state.markers.get(listing.case_id);
+  if (marker && houses.hasLayer(marker)) {
+    // Expands whatever cluster is hiding the marker, then opens its popup.
+    houses.zoomToShowLayer(marker, () => marker.openPopup());
+  } else {
+    map.setView([listing.lat, listing.lon], Math.max(map.getZoom(), 15));
+  }
+}
+
+function popupHtml(l) {
+  return `<div class="popup">
+    ${l.image_url ? `<img src="${l.image_url}" alt="">` : ""}
+    <div class="p">${kr(l.price)}</div>
+    <div class="a">${l.address || ""}, ${l.zip_code || ""} ${l.city || ""}</div>
+    <div class="a">${num(l.housing_area)} m² &middot; ${num(l.rooms)} rooms &middot; ${num(l.price_per_area)} kr/m²</div>
+  </div>`;
+}
+
+/* ---------- systems on the map ---------- */
+
+/* One control per system rather than one per line. Seven S-tog bullets was a
+   choice nobody wanted to make: you either want the S-tog network on the map
+   or you do not. The lines keep their own colours once drawn - that is what
+   the colours are for - but they arrive and leave together. */
+const SYSTEMS = [
+  { id: "s_train",  label: "S-train",  colour: "#e22226", icon: "train" },
+  { id: "metro",    label: "Metro",    colour: "#009cd3", icon: "metro" },
+  { id: "regional", label: "Regional", colour: "#7a1128", icon: "train" },
+  { id: "letbane",  label: "Letbane",  colour: "#00a0af", icon: "tram" },
+  { id: "motorway", label: "Motorway", colour: "#e07a3f", icon: "road" },
+];
+
+/* Glyphs rather than words, so the five sit in one row and read at a glance. */
+const SYSTEM_ICONS = {
+  train: '<path d="M10 2c3.9 0 6.4.5 6.4 3v6.6a2.6 2.6 0 0 1-2.6 2.6H6.2a2.6 2.6 0 0 1-2.6-2.6V5c0-2.5 2.5-3 6.4-3M6 5.8v3.4h8V5.8zm.9 5.1a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4m6.2 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4"/><path d="m6 15-1.7 2.8h2.2L8 15zm8 0 1.7 2.8h-2.2L12 15z"/>',
+  metro: '<circle cx="10" cy="10" r="7.3" fill="none" stroke="currentColor" stroke-width="2.4"/><rect x="1.8" y="8.7" width="16.4" height="2.6" rx="0.6"/>',
+  tram: '<path d="M10 2.2c3.3 0 5.5.6 5.5 2.8v7.6a2.4 2.4 0 0 1-2.4 2.4H6.9a2.4 2.4 0 0 1-2.4-2.4V5c0-2.2 2.2-2.8 5.5-2.8M6.6 5.6v3.6h6.8V5.6zM7.2 11a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4m5.6 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4"/><path d="M9.3 15.4h1.4v3.1H9.3z"/>',
+  road: '<path d="M6.6 2.2h6.8l2.7 15.6h-3.8L11.3 8.4H8.7L7.5 17.8H3.7z"/><path d="M9.4 3h1.2v2.1H9.4zm0 4.4h1.2V10H9.4zm0 4.9h1.2v2.7H9.4z" fill="#171d26"/>',
+};
+
+async function loadSystems() {
+  const box = document.getElementById("systems");
+  if (!box) return;
+
+  for (const system of SYSTEMS) {
+    const group = L.layerGroup();
+    state.layerGroups[system.id] = group;
+
+    const geo = await fetchJson(`/api/geo/${system.id}`);
+    if (geo && geo.features) {
+      L.geoJSON(geo, {
+        style: f => ({
+          color: f.properties.colour || system.colour,
+          weight: system.id === "motorway" ? (f.properties.link ? 1.5 : 3) : 4,
+          opacity: system.id === "motorway" ? (f.properties.link ? 0.5 : 0.85) : 0.9,
+        }),
+      }).addTo(group);
+    }
+
+    const button = document.createElement("button");
+    button.className = "system";
+    button.style.setProperty("--system-colour", system.colour);
+    button.setAttribute("aria-pressed", "false");
+    button.title = system.label;
+    button.innerHTML =
+      `<svg viewBox="0 0 20 20" aria-hidden="true">${SYSTEM_ICONS[system.icon]}</svg>` +
+      `<span>${system.label}</span>`;
+    button.addEventListener("click", () => {
+      const on = button.getAttribute("aria-pressed") === "true";
+      button.setAttribute("aria-pressed", String(!on));
+      if (on) map.removeLayer(group); else group.addTo(map);
+    });
+    box.appendChild(button);
+  }
+}
+
+
+async function loadStations() {
+  const stations = await fetchJson("/api/stations");
+  if (!stations) return;
+  for (const s of stations) {
+    L.marker([s.lat, s.lon], {
+      icon: L.divIcon({
+        className: "",
+        html: `<div class="station-dot" style="width:9px;height:9px"></div>`,
+        iconSize: [9, 9],
+      }),
+      title: s.name,
+    }).bindTooltip(`${s.name} (${s.system.replace("_", "-")})`).addTo(stationLayer);
+  }
+}
+
+/* ---------- designated housing areas ---------- */
+
+async function loadHousingAreas() {
+  const geo = await fetchJson("/api/geo/housing_areas");
+  if (!geo) return;
+
+  L.geoJSON(geo, {
+    style: f => ({
+      color: AREA_STYLE[f.properties.category] || "#9145b8",
+      weight: 2,
+      opacity: 0.9,
+      fillOpacity: 0.28,
+    }),
+    // A point means the extent is unknown, so it gets a fixed circle rather
+    // than a shape implying a boundary. A "nearby" match is fainter and
+    // dashed again, because it is only a feature named after the estate.
+    pointToLayer: (f, latlng) => {
+      const approximate = f.properties.precision !== "area";
+      return L.circleMarker(latlng, {
+        radius: approximate ? 9 : 11,
+        color: AREA_STYLE[f.properties.category] || "#9145b8",
+        weight: 2,
+        opacity: approximate ? 0.75 : 0.95,
+        fillOpacity: approximate ? 0.12 : 0.28,
+        dashArray: approximate ? "2 4" : null,
+      });
+    },
+    onEachFeature: (f, layer) => {
+      const p = f.properties;
+      layer.bindPopup(`<div class="popup">
+        <div class="area-tag" style="background:${AREA_STYLE[p.category]}">${p.category_label}</div>
+        <div class="p" style="font-size:17px">${p.name}</div>
+        <div class="a">${p.municipality} &middot; ${num(p.residents)} residents</div>
+        <div class="a">${p.category_danish}, official list of 1 Dec 2025</div>
+        <div class="a">${p.precision === "area"
+          ? (p.shape === "boundary"
+              ? "Outline from OpenStreetMap. Approximate - the ministry publishes no boundaries."
+              : "Location from OpenStreetMap. Extent not mapped.")
+          : `Approximate location, taken from &ldquo;${p.matched}&rdquo; &mdash; a feature named after the estate, not the estate itself.`}</div>
+      </div>`);
+    },
+  }).addTo(areaLayer);
+}
 
 /* ---------- proximal bus routes ---------- */
 
@@ -440,7 +558,7 @@ const detail = document.getElementById("detail");
 function proximityRow(label, colour, name, dist, square) {
   if (dist == null) return "";
   return `<div class="prox-row">
-    <span class="bullet${square ? " letbane" : ""}" style="background:${colour}">${label}</span>
+    <span class="badge" style="background:${colour}">${label}</span>
     <span>${name || "—"}</span>
     <span class="walk">${metres(dist)} &middot; ${walk(dist)}</span>
   </div>`;
@@ -453,8 +571,6 @@ async function showDetail(caseId) {
   detail.hidden = false;
   detail.innerHTML = `
     <button class="detail-close" id="detail-close">Close</button>
-    <button class="detail-star${shortlist.has(l.case_id) ? " on" : ""}" id="detail-star"
-            title="Star this home (s)">${shortlist.has(l.case_id) ? "★" : "☆"}</button>
     ${l.image_url ? `<img class="detail-img" src="${l.image_url}" alt="">` : ""}
     <div class="detail-body">
       <p class="detail-price">${kr(l.price)}</p>
@@ -496,13 +612,6 @@ async function showDetail(caseId) {
       <p class="detail-desc" style="margin-top:10px">Listed by ${l.realtor || "—"}</p>
       ${l.case_url ? `<a class="detail-link" href="${l.case_url}" target="_blank" rel="noopener">Open at the agent</a>` : ""}
     </div>`;
-
-  document.getElementById("detail-star").onclick = e => {
-    const on = shortlist.toggle(l.case_id);
-    e.currentTarget.textContent = on ? "★" : "☆";
-    e.currentTarget.classList.toggle("on", on);
-    if (state.showingShortlist) load();
-  };
 
   document.getElementById("detail-close").onclick = closeDetail;
 
@@ -567,7 +676,7 @@ function sortByColumn(key) {
 
 function drawTable() {
   const current = document.getElementById("sort").value.split(":");
-  const head = `<th class="star-col"></th>` + COLUMNS.map(([key, label]) => {
+  const head = COLUMNS.map(([key, label]) => {
     if (!SORTABLE_COLUMNS.has(key)) return `<th>${label}</th>`;
     const on = current[0] === key;
     const arrow = on ? (current[1] === "desc" ? " ▾" : " ▴") : "";
@@ -576,8 +685,6 @@ function drawTable() {
   }).join("");
   const rows = state.listings.map(l =>
     `<tr data-id="${l.case_id}">` +
-    `<td class="star-col"><button class="row-star${shortlist.has(l.case_id) ? " on" : ""}"
-       data-id="${l.case_id}" title="Star">${shortlist.has(l.case_id) ? "★" : "☆"}</button></td>` +
     COLUMNS.map(([key, , isNum, fmt]) =>
       `<td class="${isNum ? "num" : ""}">${fmt ? fmt(l[key]) : (l[key] ?? "—")}</td>`
     ).join("") + "</tr>"
@@ -586,28 +693,16 @@ function drawTable() {
   view.innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
 
   view.querySelectorAll("tbody tr").forEach(tr => {
-    tr.onclick = e => {
-      if (e.target.closest(".row-star")) return;
-      showDetail(tr.dataset.id);
-    };
+    tr.onclick = () => showDetail(tr.dataset.id);
   });
   view.querySelectorAll("th.sortable").forEach(th => {
     th.onclick = () => sortByColumn(th.dataset.sort);
-  });
-  view.querySelectorAll(".row-star").forEach(b => {
-    b.onclick = () => {
-      const on = shortlist.toggle(b.dataset.id);
-      b.textContent = on ? "★" : "☆";
-      b.classList.toggle("on", on);
-      if (state.showingShortlist) load();
-    };
   });
 }
 
 /* ---------- wiring ---------- */
 
 async function init() {
-  shortlist.load();
   const meta = await (await fetch("/api/meta")).json();
   document.getElementById("brand-sub").textContent =
     `${num(meta.bounds.total)} homes · scraped ${(meta.bounds.updated_at || "").slice(0, 10)}`;
@@ -648,18 +743,12 @@ async function init() {
 
   document.getElementById("sort").addEventListener("change", load);
 
+
   document.getElementById("layer-areas").onchange = e => {
     e.target.checked ? areaLayer.addTo(map) : map.removeLayer(areaLayer);
   };
   document.getElementById("layer-stations").onchange = e => {
     e.target.checked ? stationLayer.addTo(map) : map.removeLayer(stationLayer);
-  };
-
-  document.getElementById("shortlist-count").textContent = shortlist.ids.size;
-  document.getElementById("view-shortlist").onclick = e => {
-    state.showingShortlist = !state.showingShortlist;
-    e.currentTarget.classList.toggle("active", state.showingShortlist);
-    load();
   };
 
   const mapBtn = document.getElementById("view-map");
@@ -689,9 +778,6 @@ async function init() {
     if (e.key === "j" || e.key === "k") {
       e.preventDefault();
       step(e.key === "j" ? 1 : -1);
-    } else if (e.key === "s" && state.selected) {
-      e.preventDefault();
-      document.getElementById("detail-star").click();
     } else if (e.key === "/") {
       e.preventDefault();
       document.getElementById("q").focus();
