@@ -31,20 +31,19 @@ monthly expense, days on market, price drops, property type, municipality,
 balcony / lift / terrace, and free text over address and headline.
 
 On top of that, every listing carries a precomputed straight-line distance to
-the nearest S-train, Metro and Letbane station, and to the nearest motorway.
-Those drive the four distance sliders, so "villas within 800 m of an S-train"
-is a single query.
+the nearest S-train, Metro, Letbane and regional/IC station, and to the nearest
+motorway. Those drive the distance sliders, so "villas within 800 m of an
+S-train" is a single query.
+
+The four public-transport sliders are alternatives, combined with **or**: a home
+300 m from a Metro is well connected whether or not it is also near an S-train,
+and requiring all of them at once would only ever match interchanges.
 
 The motorway slider runs the other way round to the rest: it sets a *minimum*
 distance, because a motorway is something to be far from. The measurement is
 to the road itself, not to a junction, so it tracks noise rather than access.
 
 ## Working through the results
-
-Homes are coloured by price per m², on a scale that follows whatever you are
-currently looking at rather than a fixed threshold — the legend in the corner
-says what the two ends are worth. Anything the scraper first saw in the last
-week is badged **New**.
 
 Every filter you have set appears as a chip over the map, and clicking one
 removes it. When nothing matches, the app asks the server what the result
@@ -60,14 +59,15 @@ panel.
 
 ## The map
 
-The four line systems are toggled by their own line bullets — click the `A`
-bullet to draw the A line, in the colour it actually has. Motorways and station
-markers are separate checkboxes.
+Five systems — S-train, Metro, Regional/IC, Letbane and motorways — each have
+one icon toggle. The individual lines keep their own colours once drawn, but
+they arrive and leave together: you either want the S-tog network on the map or
+you do not.
 
 Bus routes work differently. Drawing all 300-odd of them at once is unreadable,
 so instead you click a spot on the map (or press "Show bus routes near this
-home" in a listing) and get just the routes passing within 300 m, 500 m or 1 km,
-listed nearest-first.
+home" in a listing) and get just the routes passing within 500 m, listed
+nearest-first.
 
 ## Where the data comes from
 
@@ -75,7 +75,8 @@ listed nearest-first.
   Danbolig and most other agents. Undocumented but open, no key needed. The
   scraper is deliberately gentle — one municipality at a time with a pause
   between pages.
-- **Transit**: Rejseplanen's GTFS feed (CC BY 4.0), the same timetable data
+- **Transit**: Rejseplanen's GTFS feed (CC BY 4.0) — S-tog, Metro, Letbane,
+  the DSB regional and intercity services, and Movia's buses. The same data
   behind Google Maps in Denmark. One 51 MB zip, no key, no rate limit, and
   authoritative about which stations exist. The feed carries no line colours,
   so those are hard-coded from the official DSB, Metro and Letbane palettes.

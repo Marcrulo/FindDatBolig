@@ -158,7 +158,7 @@ def nearest_station(
 def update_all(conn: sqlite3.Connection) -> int:
     """Fill in the transit-proximity columns for every listing."""
     systems = {}
-    for system in ("s_train", "metro", "letbane"):
+    for system in ("s_train", "metro", "letbane", "regional"):
         systems[system] = [
             (r["name"], r["lat"], r["lon"])
             for r in conn.execute(
@@ -176,7 +176,7 @@ def update_all(conn: sqlite3.Connection) -> int:
     for row in rows:
         lat, lon = row["lat"], row["lon"]
         values = {}
-        for system in ("s_train", "metro", "letbane"):
+        for system in ("s_train", "metro", "letbane", "regional"):
             name, dist = nearest_station(lat, lon, systems[system])
             values[system] = (dist, name)
         motorway = motorways.nearest_m(lat, lon) if motorways.segments else None
@@ -188,6 +188,8 @@ def update_all(conn: sqlite3.Connection) -> int:
                 values["metro"][1],
                 values["letbane"][0],
                 values["letbane"][1],
+                values["regional"][0],
+                values["regional"][1],
                 round(motorway) if motorway is not None else None,
                 row["case_id"],
             )
@@ -198,6 +200,7 @@ def update_all(conn: sqlite3.Connection) -> int:
              dist_s_train_m = ?, nearest_s_train = ?,
              dist_metro_m = ?,   nearest_metro = ?,
              dist_letbane_m = ?, nearest_letbane = ?,
+             dist_regional_m = ?, nearest_regional = ?,
              dist_motorway_m = ?
            WHERE case_id = ?""",
         updates,

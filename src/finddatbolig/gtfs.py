@@ -26,6 +26,7 @@ FEED_URL = "https://www.rejseplanen.info/labs/GTFS.zip"
 FEED_PATH = DATA_DIR / "rejseplanen-gtfs.zip"
 
 # GTFS agency ids in the Rejseplanen feed.
+DSB = "203"
 DSB_S_TOG = "318"
 METROSELSKABET = "319"
 HOVEDSTADENS_LETBANE = "481"
@@ -35,6 +36,9 @@ MOVIA = "221"
 # are ordinary and express bus.
 LAYERS = {
     "s_train": {"agency": DSB_S_TOG, "types": {"109"}},
+    # Regional and long-distance: RE, IC, ICL and the international services.
+    # Type 2 is ordinary rail, as against 109 for the suburban S-tog.
+    "regional": {"agency": DSB, "types": {"2"}},
     "metro": {"agency": METROSELSKABET, "types": {"1"}},
     "letbane": {"agency": HOVEDSTADENS_LETBANE, "types": {"0"}},
 }
@@ -47,6 +51,11 @@ COLOURS = {
     "E": "#7670b3", "F": "#fcc019", "H": "#e63511",
     "M1": "#007d58", "M2": "#ffc600", "M3": "#ff0a0a", "M4": "#009cd3",
     "L": "#00a0af",
+    # Regional and intercity share one maroon: unlike the S-tog and Metro
+    # lines these carry no colour in public use, and a made-up palette would
+    # imply distinctions that riders do not make.
+    "RE": "#7a1128", "IC": "#7a1128", "ICL": "#7a1128",
+    "RJ": "#7a1128", "ECE": "#7a1128",
 }
 BUS_COLOUR = "#f5c400"  # Movia yellow
 
@@ -173,7 +182,8 @@ def build(conn: sqlite3.Connection) -> dict:
             }
         )
 
-    for layer in ("s_train", "metro", "letbane", "bus"):
+    # Derived from LAYERS so adding a system cannot leave its file unwritten.
+    for layer in (*LAYERS, "bus"):
         write_geojson(layer, features.get(layer, []))
         counts[layer] = len(features.get(layer, []))
 

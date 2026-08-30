@@ -42,13 +42,6 @@
       </div>
       <label class="check"><input type="checkbox" id="price_drop"> Price has dropped</label>
 
-      <figure class="dist" id="dist" hidden>
-        <figcaption class="eyebrow">Price per m² across these results</figcaption>
-        <svg id="dist-svg" viewBox="0 0 260 62" preserveAspectRatio="none"
-             role="img" aria-labelledby="dist-desc"></svg>
-        <p id="dist-desc" class="dist-ends"><span id="dist-lo"></span><span id="dist-hi"></span></p>
-        <p id="dist-note" class="dist-note"></p>
-      </figure>
     </section>
 
     <section class="group">
@@ -81,6 +74,11 @@
         <label for="letbane_max">Letbane <output id="letbane_max_out">any</output></label>
         <input type="range" id="letbane_max" min="0" max="5000" step="100" value="0">
       </div>
+      <div class="slider">
+        <label for="regional_max">Regional / IC <output id="regional_max_out">any</output></label>
+        <input type="range" id="regional_max" min="0" max="5000" step="100" value="0">
+      </div>
+      <p class="slider-note">Any one of these is enough — they combine as “or”.</p>
       <div class="slider">
         <label for="motorway_min">Motorway at least <output id="motorway_min_out">any</output></label>
         <input type="range" id="motorway_min" min="0" max="10000" step="250" value="0">
@@ -142,23 +140,12 @@
 
   <div id="layers" class="layer-panel">
     <h2 class="eyebrow">Lines on the map</h2>
-    <div class="bullets" id="line-bullets"></div>
-    <label class="check layer-check"><input type="checkbox" id="layer-motorway"> Motorways</label>
-    <label class="check layer-check"><input type="checkbox" id="layer-areas"> Designated housing areas</label>
+    <div class="systems" id="systems"></div>
     <label class="check layer-check"><input type="checkbox" id="layer-stations" checked> Station markers</label>
-    <div class="legend" id="legend">
-      <span class="eyebrow">Price per m²</span>
-      <div class="legend-scale"><i></i><i></i><i></i><i></i><i></i></div>
-      <div class="legend-ends"><span id="legend-lo">—</span><span id="legend-hi">—</span></div>
-    </div>
-    <p class="hint">Pick a home to see the bus routes passing within
-      <select id="bus-radius">
-        <option value="300">300 m</option>
-        <option value="500" selected>500 m</option>
-        <option value="1000">1 km</option>
-      </select>
-    </p>
+    <label class="check layer-check"><input type="checkbox" id="layer-areas"> Designated housing areas</label>
+    <p class="hint">Pick a home to see the bus routes within 500&nbsp;m of it.</p>
     <div id="bus-result" class="bus-result" hidden></div>
+  </div>
   </div>
 
   <button id="reopen" class="reopen" hidden aria-label="Show filters">Filters &#8250;</button>

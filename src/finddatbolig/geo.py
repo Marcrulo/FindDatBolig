@@ -125,7 +125,7 @@ def run(conn: sqlite3.Connection, skip_motorways: bool = False) -> dict:
     """Build every map layer."""
     print("  transit: reading the Rejseplanen GTFS feed...")
     result = gtfs.build(conn)
-    for layer in ("s_train", "metro", "letbane", "bus"):
+    for layer in (*gtfs.LAYERS, "bus"):
         print(f"    {layer:<10} {result[layer]} routes")
     print(f"    stations   {result['stations']}")
 

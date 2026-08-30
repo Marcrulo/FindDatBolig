@@ -6,12 +6,6 @@ const metres = m => m == null ? "—" : m >= 1000 ? (m / 1000).toFixed(1) + " km
 // 80 metres a minute is the usual planning figure for walking.
 const walk = m => m == null ? "" : Math.max(1, Math.round(m / 80)) + " min walk";
 
-/* The scraper records when it first saw each home, so "new" means new to you
-   since you started running this - not the agent's own listing date. */
-function isNew(listing) {
-  if (!listing.first_seen_at) return false;
-  return Date.now() - Date.parse(listing.first_seen_at) < 7 * 24 * 3600 * 1000;
-}
 
 // Boligsiden's own type names, in English and short enough for a chip.
 const TYPE_NAMES = {
@@ -82,7 +76,6 @@ const state = {
   highlight: null,    // ring drawn around the selected house
   busLayer: null,
   showingShortlist: false,
-  ppaScale: null,    // [min, max] price per m2 across the current results
 };
 
 const map = L.map("map", { zoomControl: false }).setView([55.70, 12.45], 11);
@@ -121,7 +114,7 @@ const houses = L.markerClusterGroup({
 map.addLayer(houses);
 
 const stationLayer = L.layerGroup().addTo(map);
-const motorwayLayer = L.layerGroup();
+
 const areaLayer = L.layerGroup();
 
 /* The four official lists, least to most severe. One hue, deepening, so the
@@ -148,7 +141,7 @@ function params() {
     "expense_min", "expense_max", "dom_min", "dom_max", "q",
   ]) put(id, document.getElementById(id).value);
 
-  for (const id of ["s_train_max", "metro_max", "letbane_max", "motorway_min"]) {
+  for (const id of ["s_train_max", "metro_max", "letbane_max", "regional_max", "motorway_min"]) {
     const v = +document.getElementById(id).value;
     if (v > 0) p.set(id, v);           // 0 on the slider means "no limit"
   }
@@ -213,7 +206,6 @@ async function load() {
       ? `${num(data.returned)} of ${num(data.total)}`
       : `${num(data.total)} homes`;
 
-  updatePpaScale(data.listings);
   drawHouses();
   if (!document.getElementById("table-view").hidden) drawTable();
 
@@ -284,6 +276,7 @@ const FILTER_LABELS = [
   { keys: ["s_train_max"], label: "S-train", fmt: a => "≤ " + metres(a) },
   { keys: ["metro_max"], label: "Metro", fmt: a => "≤ " + metres(a) },
   { keys: ["letbane_max"], label: "Letbane", fmt: a => "≤ " + metres(a) },
+  { keys: ["regional_max"], label: "Regional/IC", fmt: a => "≤ " + metres(a) },
   { keys: ["motorway_min"], label: "From motorway", fmt: a => "≥ " + metres(a) },
   { keys: ["types"], label: "Type", fmt: (...v) => v.map(t => TYPE_NAMES[t] || t).join(", ") },
   { keys: ["energy"], label: "Energy", fmt: (...v) => v.join(", ") },
@@ -362,283 +355,22 @@ function renderActiveFilters() {
    almost nothing: what counts as expensive depends on what you are looking
    at, so the scale follows the current results and the legend says what the
    ends mean. */
-/* One hue, light to dark, so the steps read as an order rather than as five
-   unrelated colours - and magenta because every other hue on this map already
-   belongs to a line. Two sets of steps from the same hue: the markers sit on
-   a pale grey basemap, the histogram on the dark sidebar, and a ramp that
-   clears one surface disappears into the other. Both were checked against
-   their own background rather than eyeballed. */
-const PPA_COLOURS = ["#c25f97", "#9c3c72", "#71234e", "#4e1436", "#2c0a1e"];
-const PPA_COLOURS_DARK = ["#f7c9e0", "#ea9cc4", "#d873a5", "#c25f97", "#9c3c72"];
+/* A house, drawn once and reused for every listing: a gable and a body, in a
+   single colour. Nothing about a home's price or size is encoded in the mark,
+   so nothing about it varies. */
+const HOUSE_SVG =
+  `<svg class="house-pin" viewBox="0 0 16 16" width="17" height="17" aria-hidden="true">` +
+  `<path d="M8 1.2 15 7v.9h-1.9V15H2.9V7.9H1V7z"/></svg>`;
 
-function ppaBand(value, scale) {
-  if (!scale || value == null) return null;
-  const [lo, hi] = scale;
-  const t = hi > lo ? (value - lo) / (hi - lo) : 0;
-  return Math.min(4, Math.max(0, Math.floor(t * 5)));
-}
-
-function ppaColour(listing) {
-  const band = ppaBand(listing.price_per_area, state.ppaScale);
-  return band == null ? "#7a869a" : PPA_COLOURS[band];
-}
-
-function pinIcon(listing) {
-  const starred = shortlist.has(listing.case_id);
+function pinIcon() {
   return L.divIcon({
-    className: "",
-    html: `<div class="house-pin${starred ? " starred" : ""}" style="width:13px;height:13px;background:${ppaColour(listing)}"></div>`,
-    iconSize: [13, 13],
-    iconAnchor: [7, 13],
+    className: "house-marker",
+    html: HOUSE_SVG,
+    iconSize: [17, 17],
+    iconAnchor: [8, 15],
   });
 }
 
-/* The colour scale is set from the 5th to 95th percentile so a handful of
-   outliers cannot flatten everything else into one colour. */
-function updatePpaScale(listings) {
-  const values = listings.map(l => l.price_per_area).filter(v => v != null).sort((a, b) => a - b);
-  if (!values.length) { state.ppaScale = null; return; }
-  const at = q => values[Math.floor(q * (values.length - 1))];
-  state.ppaScale = [at(0.05), at(0.95)];
-  document.getElementById("legend-lo").textContent = num(at(0.05));
-  document.getElementById("legend-hi").textContent = num(at(0.95));
-  drawDistribution(values);
-}
-
-/* ---------- price-per-m2 distribution ---------- */
-
-const DIST = { w: 260, h: 62, floor: 50, bins: 26, gap: 2 };
-
-/* A histogram of what the current filters actually returned. The filters say
-   what you asked for; this says what is out there - whether 45,000 kr/m2 is
-   ordinary or the cheap end depends entirely on which homes you are looking
-   at, and no fixed threshold can tell you that. */
-function drawDistribution(values) {
-  const fig = document.getElementById("dist");
-  const svg = document.getElementById("dist-svg");
-  if (values.length < 20) { fig.hidden = true; return; }
-  fig.hidden = false;
-
-  const at = q => values[Math.floor(q * (values.length - 1))];
-  // Clamped to the 1st-99th percentile: a handful of extreme homes would
-  // otherwise squash everything else into the first bin.
-  const lo = at(0.01), hi = at(0.99);
-  const counts = new Array(DIST.bins).fill(0);
-  for (const v of values) {
-    const t = hi > lo ? (v - lo) / (hi - lo) : 0;
-    counts[Math.min(DIST.bins - 1, Math.max(0, Math.floor(t * DIST.bins)))]++;
-  }
-  const peak = Math.max(...counts);
-  const bw = DIST.w / DIST.bins;
-
-  state.dist = { lo, hi, counts, values };
-
-  svg.innerHTML = counts.map((n, i) => {
-    const height = peak ? (n / peak) * DIST.floor : 0;
-    const x = i * bw;
-    const mid = lo + ((i + 0.5) / DIST.bins) * (hi - lo);
-    const band = ppaBand(mid, state.ppaScale) ?? 0;
-    // 4px rounded top on the data end, square where it meets the baseline.
-    const from = Math.round(lo + (i / DIST.bins) * (hi - lo));
-    const to = Math.round(lo + ((i + 1) / DIST.bins) * (hi - lo));
-    // The end bins also hold everything clamped in from beyond the domain,
-    // so they should not claim to be an ordinary slice of it.
-    const label = i === 0 ? `under ${num(to)}`
-      : i === DIST.bins - 1 ? `${num(from)} and above`
-      : `${num(from)}–${num(to)}`;
-    return `<path d="${barPath(x, DIST.floor - height, bw - DIST.gap, height)}"
-              fill="${PPA_COLOURS_DARK[band]}"><title>${label} kr/m² · ${n} home${n === 1 ? "" : "s"}</title></path>`;
-  }).join("") + `<line x1="0" y1="${DIST.floor}" x2="${DIST.w}" y2="${DIST.floor}"
-                   stroke="#2c3644" stroke-width="1"/>`;
-
-  document.getElementById("dist-lo").textContent = num(Math.round(lo));
-  document.getElementById("dist-hi").textContent = num(Math.round(hi)) + " kr/m²";
-  markDistribution(state.selected);
-}
-
-/* A rounded-top bar: square where it meets the baseline, 4px radius on the
-   data end, and never a radius taller than the bar itself. */
-function barPath(x, y, w, h) {
-  const r = Math.min(4, h, w / 2);
-  if (h <= 0) return "";
-  return `M${x},${y + h} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} `
-       + `Q${x + w},${y} ${x + w},${y + r} V${y + h} Z`;
-}
-
-/* Where the open home sits in that distribution, as a line and a percentile.
-   The percentile is the part that answers the question. */
-function markDistribution(listing) {
-  const svg = document.getElementById("dist-svg");
-  const note = document.getElementById("dist-note");
-  svg.querySelectorAll(".dist-marker").forEach(el => el.remove());
-  if (!listing || !state.dist || listing.price_per_area == null) {
-    note.textContent = "";
-    return;
-  }
-
-  const { lo, hi, values } = state.dist;
-  const v = listing.price_per_area;
-  const x = Math.max(1, Math.min(DIST.w - 1,
-    ((v - lo) / (hi - lo)) * DIST.w));
-  const below = values.filter(o => o < v).length;
-  const pct = Math.round((below / values.length) * 100);
-
-  svg.insertAdjacentHTML("beforeend",
-    `<line class="dist-marker" x1="${x}" y1="0" x2="${x}" y2="${DIST.floor + 4}"
-       stroke="#00a0af" stroke-width="2" stroke-linecap="round"/>`);
-  note.innerHTML = `This home: <b>${num(v)} kr/m²</b> — ` +
-    (pct <= 50
-      ? `cheaper than ${100 - pct}% of these results`
-      : `dearer than ${pct}% of these results`);
-}
-
-function drawHouses() {
-  houses.clearLayers();
-  state.markers = new Map();
-  const markers = state.listings.map(l => {
-    const m = L.marker([l.lat, l.lon], { icon: pinIcon(l) });
-    m.bindPopup(() => popupHtml(l), { closeButton: false });
-    m.on("click", () => showDetail(l.case_id));
-    state.markers.set(l.case_id, m);
-    return m;
-  });
-  houses.addLayers(markers);
-}
-
-/* Put the map on one specific house: open its cluster, ring it, and show its
-   popup. Panning to the neighbourhood and leaving the reader to guess which
-   of forty pins they clicked is not the same thing. */
-function focusListing(listing) {
-  if (state.highlight) map.removeLayer(state.highlight);
-  state.highlight = L.circleMarker([listing.lat, listing.lon], {
-    radius: 15,
-    color: "#00a0af",
-    weight: 3,
-    opacity: 0.95,
-    fill: false,
-    className: "selected-ring",
-    interactive: false,
-  }).addTo(map);
-
-  const marker = state.markers && state.markers.get(listing.case_id);
-  if (marker && houses.hasLayer(marker)) {
-    // Expands whatever cluster is hiding the marker, then opens its popup.
-    houses.zoomToShowLayer(marker, () => marker.openPopup());
-  } else {
-    map.setView([listing.lat, listing.lon], Math.max(map.getZoom(), 15));
-  }
-}
-
-function popupHtml(l) {
-  return `<div class="popup">
-    ${l.image_url ? `<img src="${l.image_url}" alt="">` : ""}
-    <div class="p">${kr(l.price)}${isNew(l) ? ` <span class="new-badge">New</span>` : ""}</div>
-    <div class="a">${l.address || ""}, ${l.zip_code || ""} ${l.city || ""}</div>
-    <div class="a">${num(l.housing_area)} m² &middot; ${num(l.rooms)} rooms &middot; ${num(l.price_per_area)} kr/m²</div>
-  </div>`;
-}
-
-/* ---------- line bullets and route layers ---------- */
-
-async function loadLines() {
-  const bullets = document.getElementById("line-bullets");
-  for (const layer of ["s_train", "metro", "letbane"]) {
-    const geo = await fetchJson(`/api/geo/${layer}`);
-    if (!geo || !geo.features) continue;
-
-    for (const f of geo.features.sort((a, b) => a.properties.ref.localeCompare(b.properties.ref))) {
-      const { ref, colour } = f.properties;
-      const group = L.geoJSON(f, {
-        style: { color: colour, weight: layer === "letbane" ? 5 : 4, opacity: 0.9 },
-      });
-      state.layerGroups[layer + ":" + ref] = group;
-
-      const b = document.createElement("button");
-      b.className = "bullet" + (layer === "letbane" ? " letbane" : "");
-      b.style.background = colour;
-      b.textContent = layer === "letbane" ? "L" : ref;
-      b.title = f.properties.name || ref;
-      b.setAttribute("aria-pressed", "false");
-      b.addEventListener("click", () => {
-        const on = b.getAttribute("aria-pressed") === "true";
-        b.setAttribute("aria-pressed", String(!on));
-        if (on) map.removeLayer(group); else group.addTo(map);
-      });
-      bullets.appendChild(b);
-    }
-  }
-}
-
-async function loadStations() {
-  const stations = await fetchJson("/api/stations");
-  if (!stations) return;
-  for (const s of stations) {
-    L.marker([s.lat, s.lon], {
-      icon: L.divIcon({
-        className: "",
-        html: `<div class="station-dot" style="width:9px;height:9px"></div>`,
-        iconSize: [9, 9],
-      }),
-      title: s.name,
-    }).bindTooltip(`${s.name} (${s.system.replace("_", "-")})`).addTo(stationLayer);
-  }
-}
-
-async function loadMotorways() {
-  const geo = await fetchJson("/api/geo/motorway");
-  if (!geo) return;
-  L.geoJSON(geo, {
-    style: f => ({
-      color: f.properties.colour,
-      weight: f.properties.link ? 1.5 : 3,
-      opacity: f.properties.link ? 0.5 : 0.85,
-    }),
-  }).addTo(motorwayLayer);
-}
-
-/* ---------- designated housing areas ---------- */
-
-async function loadHousingAreas() {
-  const geo = await fetchJson("/api/geo/housing_areas");
-  if (!geo) return;
-
-  L.geoJSON(geo, {
-    style: f => ({
-      color: AREA_STYLE[f.properties.category] || "#9145b8",
-      weight: 2,
-      opacity: 0.9,
-      fillOpacity: 0.28,
-    }),
-    // A point means the extent is unknown, so it gets a fixed circle rather
-    // than a shape implying a boundary. A "nearby" match is fainter and
-    // dashed again, because it is only a feature named after the estate.
-    pointToLayer: (f, latlng) => {
-      const approximate = f.properties.precision !== "area";
-      return L.circleMarker(latlng, {
-        radius: approximate ? 9 : 11,
-        color: AREA_STYLE[f.properties.category] || "#9145b8",
-        weight: 2,
-        opacity: approximate ? 0.75 : 0.95,
-        fillOpacity: approximate ? 0.12 : 0.28,
-        dashArray: approximate ? "2 4" : null,
-      });
-    },
-    onEachFeature: (f, layer) => {
-      const p = f.properties;
-      layer.bindPopup(`<div class="popup">
-        <div class="area-tag" style="background:${AREA_STYLE[p.category]}">${p.category_label}</div>
-        <div class="p" style="font-size:17px">${p.name}</div>
-        <div class="a">${p.municipality} &middot; ${num(p.residents)} residents</div>
-        <div class="a">${p.category_danish}, official list of 1 Dec 2025</div>
-        <div class="a">${p.precision === "area"
-          ? (p.shape === "boundary"
-              ? "Outline from OpenStreetMap. Approximate - the ministry publishes no boundaries."
-              : "Location from OpenStreetMap. Extent not mapped.")
-          : `Approximate location, taken from &ldquo;${p.matched}&rdquo; &mdash; a feature named after the estate, not the estate itself.`}</div>
-      </div>`);
-    },
-  }).addTo(areaLayer);
-}
 
 /* ---------- proximal bus routes ---------- */
 
@@ -652,8 +384,11 @@ function clearBuses() {
 
 /* Bus routes are shown for the selected house only. Drawing all 222 at once
    is unreadable, and a bare click on the map answers a question nobody asked. */
+// Fixed: 500 m is about a six-minute walk, which is the question being asked.
+const BUS_RADIUS_M = 500;
+
 async function showBusesNear(lat, lon) {
-  const radius = +document.getElementById("bus-radius").value;
+  const radius = BUS_RADIUS_M;
   const box = document.getElementById("bus-result");
   box.hidden = false;
   box.innerHTML = `<div class="bus-row">Looking…</div>`;
@@ -682,7 +417,6 @@ async function showBusesNear(lat, lon) {
 function closeDetail() {
   detail.hidden = true;
   state.selected = null;
-  markDistribution(null);
   if (state.highlight) map.removeLayer(state.highlight);
   state.highlight = null;
   clearBuses();
@@ -754,6 +488,7 @@ async function showDetail(caseId) {
         ${proximityRow("S", S_TRAIN_RED, l.nearest_s_train, l.dist_s_train_m)}
         ${proximityRow("M", "#009cd3", l.nearest_metro, l.dist_metro_m)}
         ${proximityRow("L", "#00a0af", l.nearest_letbane, l.dist_letbane_m, true)}
+        ${proximityRow("R", "#7a1128", l.nearest_regional, l.dist_regional_m)}
         ${proximityRow("MW", "#e07a3f", "Motorway", l.dist_motorway_m, true)}
       </div>
       ${l.title ? `<h2 class="eyebrow" style="margin-top:18px">${l.title}</h2>` : ""}
@@ -766,8 +501,6 @@ async function showDetail(caseId) {
     const on = shortlist.toggle(l.case_id);
     e.currentTarget.textContent = on ? "★" : "☆";
     e.currentTarget.classList.toggle("on", on);
-    const marker = state.markers && state.markers.get(l.case_id);
-    if (marker) marker.setIcon(pinIcon(l));
     if (state.showingShortlist) load();
   };
 
@@ -779,7 +512,6 @@ async function showDetail(caseId) {
   document.getElementById("detail-prev").onclick = () => step(-1);
   document.getElementById("detail-next").onclick = () => step(1);
 
-  markDistribution(l);
   focusListing(l);
   showBusesNear(l.lat, l.lon);
 }
@@ -799,6 +531,7 @@ const COLUMNS = [
   ["dist_s_train_m", "S-train", true, metres],
   ["dist_metro_m", "Metro", true, metres],
   ["dist_letbane_m", "Letbane", true, metres],
+  ["dist_regional_m", "Regional", true, metres],
   ["days_on_market", "Days", true, num],
 ];
 
@@ -807,7 +540,7 @@ const COLUMNS = [
 const SORTABLE_COLUMNS = new Set([
   "price", "price_per_area", "housing_area", "lot_area", "rooms",
   "year_built", "days_on_market", "dist_s_train_m", "dist_metro_m",
-  "dist_letbane_m",
+  "dist_letbane_m", "dist_regional_m",
 ]);
 
 /* Clicking a header sorts by it, and clicking again reverses. The sort is
@@ -845,11 +578,9 @@ function drawTable() {
     `<tr data-id="${l.case_id}">` +
     `<td class="star-col"><button class="row-star${shortlist.has(l.case_id) ? " on" : ""}"
        data-id="${l.case_id}" title="Star">${shortlist.has(l.case_id) ? "★" : "☆"}</button></td>` +
-    COLUMNS.map(([key, , isNum, fmt]) => {
-      const value = fmt ? fmt(l[key]) : (l[key] ?? "—");
-      const badge = key === "address" && isNew(l) ? ` <span class="new-badge">New</span>` : "";
-      return `<td class="${isNum ? "num" : ""}">${value}${badge}</td>`;
-    }).join("") + "</tr>"
+    COLUMNS.map(([key, , isNum, fmt]) =>
+      `<td class="${isNum ? "num" : ""}">${fmt ? fmt(l[key]) : (l[key] ?? "—")}</td>`
+    ).join("") + "</tr>"
   ).join("");
   const view = document.getElementById("table-view");
   view.innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
@@ -868,9 +599,6 @@ function drawTable() {
       const on = shortlist.toggle(b.dataset.id);
       b.textContent = on ? "★" : "☆";
       b.classList.toggle("on", on);
-      const listing = state.listings.find(l => l.case_id === b.dataset.id);
-      const marker = state.markers && state.markers.get(b.dataset.id);
-      if (marker && listing) marker.setIcon(pinIcon(listing));
       if (state.showingShortlist) load();
     };
   });
@@ -896,7 +624,7 @@ async function init() {
     el.addEventListener("input", refresh);
   }
 
-  for (const id of ["s_train_max", "metro_max", "letbane_max", "motorway_min"]) {
+  for (const id of ["s_train_max", "metro_max", "letbane_max", "regional_max", "motorway_min"]) {
     const input = document.getElementById(id);
     const out = document.getElementById(id + "_out");
     // The motorway slider reads the other way round - a minimum distance.
@@ -920,13 +648,6 @@ async function init() {
 
   document.getElementById("sort").addEventListener("change", load);
 
-  document.getElementById("bus-radius").addEventListener("change", () => {
-    if (state.selected) showBusesNear(state.selected.lat, state.selected.lon);
-  });
-
-  document.getElementById("layer-motorway").onchange = e => {
-    e.target.checked ? motorwayLayer.addTo(map) : map.removeLayer(motorwayLayer);
-  };
   document.getElementById("layer-areas").onchange = e => {
     e.target.checked ? areaLayer.addTo(map) : map.removeLayer(areaLayer);
   };
@@ -943,15 +664,17 @@ async function init() {
 
   const mapBtn = document.getElementById("view-map");
   const tableBtn = document.getElementById("view-table");
-  mapBtn.onclick = () => {
-    document.getElementById("table-view").hidden = true;
-    mapBtn.classList.add("active"); tableBtn.classList.remove("active");
+  /* The table is a full-height panel, so the map's floating controls would
+     sit on top of it. They belong to the map, so they go away with it. */
+  const setTableView = on => {
+    document.getElementById("table-view").hidden = !on;
+    document.body.classList.toggle("table-open", on);
+    tableBtn.classList.toggle("active", on);
+    mapBtn.classList.toggle("active", !on);
+    if (on) drawTable();
   };
-  tableBtn.onclick = () => {
-    document.getElementById("table-view").hidden = false;
-    tableBtn.classList.add("active"); mapBtn.classList.remove("active");
-    drawTable();
-  };
+  mapBtn.onclick = () => setTableView(false);
+  tableBtn.onclick = () => setTableView(true);
 
   document.addEventListener("keydown", e => {
     // Never steal a key from someone typing in a filter box.
@@ -994,7 +717,7 @@ async function init() {
     if (localStorage.getItem("filtersCollapsed")) setCollapsed(true);
   } catch {}
 
-  await Promise.all([loadLines(), loadStations(), loadMotorways(), loadHousingAreas()]);
+  await Promise.all([loadSystems(), loadStations(), loadHousingAreas()]);
   restoreFromUrl();
   load();
 }

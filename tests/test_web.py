@@ -162,3 +162,20 @@ def test_the_default_limit_covers_the_whole_region(client):
     # A lower default silently hid most of the map.
     body = client.get("/api/listings").json()
     assert body["returned"] == body["total"]
+
+
+def test_regional_trains_join_the_transit_or_group(client, conn):
+    # "b" is far from every other system but close to a regional station.
+    conn.execute("UPDATE listings SET dist_regional_m = 9000")
+    conn.execute("UPDATE listings SET dist_regional_m = 250 WHERE case_id = 'b'")
+    conn.commit()
+
+    assert ids(client.get("/api/listings?regional_max=500")) == {"b"}
+    # And it widens the OR group rather than narrowing it.
+    assert ids(client.get("/api/listings?s_train_max=500&regional_max=500")) == {"a", "b"}
+
+
+def test_the_regional_layer_is_a_known_map_layer(client):
+    # Unknown layers 404; a real one that is simply not built yet says 503.
+    assert client.get("/api/geo/regional").status_code in (200, 503)
+    assert client.get("/api/geo/nonsense").status_code == 404

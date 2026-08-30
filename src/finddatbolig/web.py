@@ -38,6 +38,7 @@ SORTABLE = {
     "dist_s_train_m",
     "dist_metro_m",
     "dist_letbane_m",
+    "dist_regional_m",
     "dist_motorway_m",
 }
 
@@ -48,7 +49,8 @@ LIST_COLUMNS = """
     year_built, energy_label, has_balcony, has_elevator, has_terrace,
     days_on_market, image_url, realtor, case_url, first_seen_at,
     dist_s_train_m, nearest_s_train, dist_metro_m, nearest_metro,
-    dist_letbane_m, nearest_letbane, dist_motorway_m
+    dist_letbane_m, nearest_letbane, dist_regional_m, nearest_regional,
+    dist_motorway_m
 """
 
 
@@ -86,6 +88,7 @@ def _filters(params: dict) -> tuple[str, list]:
         ("dist_s_train_m", params.get("s_train_max")),
         ("dist_metro_m", params.get("metro_max")),
         ("dist_letbane_m", params.get("letbane_max")),
+        ("dist_regional_m", params.get("regional_max")),
     ]
     active = [(col, limit) for col, limit in transit if limit is not None]
     if active:
@@ -150,6 +153,7 @@ def listings(
     s_train_max: int | None = None,
     metro_max: int | None = None,
     letbane_max: int | None = None,
+    regional_max: int | None = None,
     motorway_min: int | None = None,
     types: list[str] | None = Query(None),
     municipalities: list[str] | None = Query(None),
@@ -249,7 +253,9 @@ def listing(case_id: str):
 def geo_layer(layer: str):
     """Serve one of the prebuilt map layers."""
     path = GEO_DIR / f"{layer}.geojson"
-    if layer not in {"s_train", "metro", "letbane", "motorway", "bus", "housing_areas"}:
+    known = {"s_train", "metro", "letbane", "regional", "motorway", "bus",
+             "housing_areas"}
+    if layer not in known:
         raise HTTPException(404, "no such layer")
     if not path.exists():
         raise HTTPException(

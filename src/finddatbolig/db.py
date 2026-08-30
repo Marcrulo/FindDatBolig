@@ -68,6 +68,8 @@ CREATE TABLE IF NOT EXISTS listings (
     nearest_metro       TEXT,
     dist_letbane_m      INTEGER,
     nearest_letbane     TEXT,
+    dist_regional_m     INTEGER,
+    nearest_regional    TEXT,
     dist_motorway_m     INTEGER,
     -- bookkeeping
     first_seen_at       TEXT,
@@ -84,7 +86,7 @@ CREATE INDEX IF NOT EXISTS idx_listings_seen ON listings(last_seen_at);
 -- Stations for every rail system we care about, from OpenStreetMap.
 CREATE TABLE IF NOT EXISTS stations (
     station_id  TEXT PRIMARY KEY,
-    system      TEXT NOT NULL,   -- s_train | metro | letbane
+    system      TEXT NOT NULL,   -- s_train | metro | letbane | regional
     name        TEXT,
     lat         REAL,
     lon         REAL
