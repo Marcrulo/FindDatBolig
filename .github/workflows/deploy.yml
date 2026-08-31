@@ -1,0 +1,63 @@
+# Scrape Boligsiden and republish the site.
+#
+# actions/deploy-pages uploads the build straight to Pages, so no data ever
+# enters a commit: a gh-pages branch would have committed a megabyte a week
+# forever. The only state that has to survive between runs is first_seen_at,
+# and the previous deployment carries it - the site is its own database.
+name: Update listings and deploy
+
+on:
+  schedule:
+    - cron: "0 4 * * 1"   # Mondays, 04:00 UTC
+  workflow_dispatch:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# A manual run and the cron must not deploy over each other. Let the running
+# one finish: it is a scrape, and cancelling it wastes Boligsiden's bandwidth
+# as well as ours.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - run: uv sync --frozen
+
+      # The live site is the only record of when each home first appeared.
+      # A 404 is the first deployment, which correctly calls everything new.
+      - name: Fetch the previous deployment
+        run: |
+          curl -fsSL --retry 3 \
+            https://marcrulo.github.io/FindDatBolig/data/listings.json \
+            -o prev.json || echo "no previous deployment; starting fresh"
+
+      - name: Scrape Boligsiden
+        run: uv run fdb ingest --seed-from prev.json
+
+      # Refuses to write if the scrape came back under half the previous one.
+      - name: Build the site
+        run: uv run fdb build --out site --guard-against prev.json
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: deployment
