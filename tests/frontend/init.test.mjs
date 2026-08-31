@@ -53,15 +53,16 @@ globalThis.L = leaflet;
 const asked = [];
 globalThis.fetch = async (url) => {
   asked.push(String(url).split("?")[0]);
+  const u = String(url);
   const body =
-    url.includes("/api/meta")
-      ? { types: [], municipalities: [], energy: [], bounds: { total: 0 }, layers: [],
+    u.includes("data/meta.json")
+      ? { types: [], municipalities: [], energy: [], bounds: { total: 0 },
           view_bbox: [55.45, 11.95, 56.06, 12.75] }
-      : url.includes("/api/listings")
-      ? { total: 1, returned: 1, listings: [{ case_id: "a", lat: 55.7, lon: 12.5, price: 1 }] }
-      : url.includes("/api/geo")
-      ? { type: "FeatureCollection", features: [] }
-      : url.includes("/api/stations") ? [] : {};
+      : u.includes("data/listings.json")
+      ? [{ case_id: "a", lat: 55.7, lon: 12.5, price: 1 }]
+      : u.includes("data/stations.json") ? []
+      : u.includes("data/geo") ? { type: "FeatureCollection", features: [] }
+      : {};
   return { ok: true, status: 200, json: async () => body };
 };
 
@@ -78,9 +79,16 @@ try {
 }
 
 const checks = {
-  "it asks for the homes"() {
-    assert.ok(asked.some((u) => u === "/api/listings"),
-      `never fetched /api/listings; asked for ${JSON.stringify(asked)}`);
+  "it asks for the homes once, as a file"() {
+    assert.ok(asked.includes("data/listings.json"),
+      `never fetched data/listings.json; asked for ${JSON.stringify(asked)}`);
+  },
+  "it asks for nothing under /api"() {
+    // There is no server to answer. An absolute path would also 404 on
+    // Pages, which serves the site from /FindDatBolig/, not from /.
+    const server = asked.filter((u) => u.includes("/api") || u.startsWith("/"));
+    assert.deepStrictEqual(server, [],
+      `still asking a server for ${JSON.stringify(server)}`);
   },
   "it builds one toggle per transit system"() {
     const buttons = appended.filter((n) => n.tagName === "BUTTON");
@@ -89,7 +97,7 @@ const checks = {
   },
   "it loads every system layer"() {
     for (const layer of ["s_train", "metro", "regional", "letbane", "motorway"]) {
-      assert.ok(asked.includes(`/api/geo/${layer}`), `never fetched ${layer}`);
+      assert.ok(asked.includes(`data/geo/${layer}.geojson`), `never fetched ${layer}`);
     }
   },
 };

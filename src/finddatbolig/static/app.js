@@ -34,8 +34,8 @@ const TYPE_NAMES = {
   special: "Other",
 };
 
-/* A layer that has not been built yet answers 503; the map should still come
-   up, just without that layer. */
+/* A layer the build never wrote answers 404; the map should still come up,
+   just without that layer. */
 async function fetchJson(url) {
   try {
     const r = await fetch(url);
@@ -58,6 +58,7 @@ const S_TRAIN_RED = "#e22226";
 const state = {
   lines: {},          // ref -> {layer, colour, on}
   layerGroups: {},    // ref -> L.LayerGroup
+  all: [],            // every listing, loaded once at startup
   listings: [],
   markers: null,      // case_id -> L.Marker, for selecting from the table
   selected: null,     // the listing whose detail panel is open
@@ -338,27 +339,17 @@ async function load() {
   count.textContent = "Searching…";
   document.body.classList.add("busy");
 
-  const data = await fetchJson("/api/listings?" + apiParams());
+  const data = queryListings(state.all, apiParams());
   document.body.classList.remove("busy");
 
-  if (!data) {
-    // Keep whatever is already drawn rather than blanking the map.
-    count.textContent = "Search failed";
-    setStatus("Could not reach the server. The map still shows the last results.");
-    return;
-  }
-
   state.listings = data.listings;
-  count.textContent =
-    data.total > data.returned
-      ? `${num(data.returned)} of ${num(data.total)}`
-      : `${num(data.total)} homes`;
+  count.textContent = `${num(data.total)} homes`;
 
   drawHouses();
   if (!document.getElementById("table-view").hidden) drawTable();
 
   if (data.total > 0) clearStatus();
-  else await explainEmptyResult();
+  else explainEmptyResult();
 }
 
 function setStatus(html) {
@@ -372,20 +363,19 @@ function clearStatus() { document.getElementById("status").hidden = true; }
 /* When nothing matches, work out which single filter is doing the damage by
    asking what the result would be without each one in turn. "No results" on
    its own leaves you to guess which of a dozen controls to loosen. */
-async function explainEmptyResult() {
+function explainEmptyResult() {
   const active = activeFilters();
   if (!active.length) {
-    setStatus("No homes in the database yet. Run <code>fdb ingest</code>.");
+    setStatus("No homes in the database yet.");
     return;
   }
   setStatus("No homes match. Working out which filter to relax…");
 
-  const results = await Promise.all(active.map(async f => {
+  const results = active.map(f => {
     const p = apiParams();
     f.keys.forEach(k => p.delete(k));
-    const r = await fetchJson("/api/listings?" + p + "&limit=1");
-    return { filter: f, total: r ? r.total : 0 };
-  }));
+    return { filter: f, total: queryListings(state.all, p).total };
+  });
 
   const helpful = results.filter(r => r.total > 0).sort((a, b) => b.total - a.total);
   if (!helpful.length) {
@@ -593,13 +583,13 @@ async function loadSystems() {
     const group = L.layerGroup();
     state.layerGroups[system.id] = group;
 
-    const geo = await fetchJson(`/api/geo/${system.id}`);
+    const geo = await fetchJson(`data/geo/${system.id}.geojson`);
     if (geo && geo.features) {
       if (system.id === "motorway") {
         drawRoads(geo, group, MOTORWAY_STYLE);
         // The O2-O4 rings ride along with the motorways: same toggle, because
         // they answer the same question about where the traffic is.
-        const rings = await fetchJson("/api/geo/ring");
+        const rings = await fetchJson("data/geo/ring.geojson");
         if (rings && rings.features) drawRoads(rings, group, RING_STYLE);
       } else {
         L.geoJSON(geo, {
@@ -633,7 +623,7 @@ async function loadSystems() {
 
 
 async function loadStations() {
-  const stations = await fetchJson("/api/stations");
+  const stations = await fetchJson("data/stations.json");
   if (!stations) return;
   for (const s of stations) {
     L.marker([s.lat, s.lon], {
@@ -650,7 +640,7 @@ async function loadStations() {
 /* ---------- designated housing areas ---------- */
 
 async function loadHousingAreas() {
-  const geo = await fetchJson("/api/geo/housing_areas");
+  const geo = await fetchJson("data/geo/housing_areas.geojson");
   if (!geo) return;
 
   L.geoJSON(geo, {
@@ -871,8 +861,8 @@ function energyLabel(label) {
 const googleMapsUrl = l =>
   `https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lon}`;
 
-async function showDetail(caseId) {
-  const l = await fetchJson("/api/listing/" + caseId);
+function showDetail(caseId) {
+  const l = state.all.find(x => x.case_id === caseId);
   if (!l) return;
   state.selected = l;
   detail.hidden = false;
@@ -954,8 +944,8 @@ const SORTABLE_COLUMNS = new Set(
   COLUMNS.map(c => c[0]).filter(key => SORTABLE_KEYS.has(key))
 );
 
-/* Clicking a header sorts by it, and clicking again reverses. The sort is
-   the one the API applies, so it orders the whole result set and not just
+/* Clicking a header sorts by it, and clicking again reverses. The sort runs
+   over every match, so it orders the whole result set and not just
    the rows already drawn - and the dropdown follows along, because two
    controls disagreeing about the sort is worse than one. */
 function sortByColumn(key) {
@@ -1005,11 +995,13 @@ function drawTable() {
 /* ---------- wiring ---------- */
 
 async function init() {
-  const meta = await (await fetch("/api/meta")).json();
+  const meta = await fetchJson("data/meta.json") || { bounds: {}, types: [],
+    municipalities: [], energy: [] };
+  state.all = await fetchJson("data/listings.json") || [];
 
-  /* The API serves one rectangle of the country and nothing outside it, so the
-     map opens on that rectangle: no panning out to a coastline with no homes
-     on it, no lines running off to Jutland. */
+  /* The build writes one rectangle of the country and nothing outside it, so
+     the map opens on that rectangle: no panning out to a coastline with no
+     homes on it, no lines running off to Jutland. */
   if (meta.view_bbox) {
     const [south, west, north, east] = meta.view_bbox;
     map.fitBounds([[south, west], [north, east]]);
