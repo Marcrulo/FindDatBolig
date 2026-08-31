@@ -62,6 +62,7 @@ const state = {
   markers: null,      // case_id -> L.Marker, for selecting from the table
   selected: null,     // the listing whose detail panel is open
   busLayer: null,
+  busRoutes: null,
 };
 
 /* Esri's canvas has no tiles past z16, but a street at z16 is still a street
@@ -705,17 +706,85 @@ function clearBuses() {
 // Fixed: 500 m is about a six-minute walk, which is the question being asked.
 const BUS_RADIUS_M = 500;
 
+const M_PER_DEG_LAT = 111320.0;
+
+/* Distance from a point to a line segment, in metres. Works in a local flat
+   projection around the point, accurate to well under a metre over the few
+   kilometres this ever measures. A degree of longitude is only about 56% of a
+   degree of latitude at Copenhagen's 55.7N, which is what the cosine is for. */
+function pointSegmentDistanceM(lat, lon, alat, alon, blat, blon) {
+  const mx = M_PER_DEG_LAT * Math.cos(lat * Math.PI / 180);
+  const ax = (alon - lon) * mx, ay = (alat - lat) * M_PER_DEG_LAT;
+  const bx = (blon - lon) * mx, by = (blat - lat) * M_PER_DEG_LAT;
+
+  const dx = bx - ax, dy = by - ay;
+  if (dx === 0 && dy === 0) return Math.hypot(ax, ay);
+  // Project the point onto the segment, clamped to its ends.
+  const t = Math.max(0, Math.min(1,
+    ((0 - ax) * dx + (0 - ay) * dy) / (dx * dx + dy * dy)));
+  return Math.hypot(ax + t * dx, ay + t * dy);
+}
+
+function routeSegments(feature) {
+  const geom = feature.geometry || {};
+  const lines = geom.type === "LineString"
+    ? [geom.coordinates]
+    : (geom.coordinates || []);
+  const segments = [];
+  for (const line of lines) {
+    for (let i = 0; i + 1 < line.length; i++) {
+      segments.push([line[i][1], line[i][0], line[i + 1][1], line[i + 1][0]]);
+    }
+  }
+  return segments;
+}
+
+/* Every route with a stretch within `radiusM` of a point, nearest first and
+   carrying the measured distance, so the map can label "5A - 120 m away". */
+function routesNear(routes, lat, lon, radiusM) {
+  // Cheap bounding-box reject before doing the real distance maths.
+  const deg = radiusM / M_PER_DEG_LAT * 1.5;
+  const hits = [];
+
+  for (const feature of (routes.features || [])) {
+    let best = null;
+    for (const [alat, alon, blat, blon] of routeSegments(feature)) {
+      if (Math.min(alat, blat) - deg > lat || Math.max(alat, blat) + deg < lat
+          || Math.min(alon, blon) - deg * 1.8 > lon
+          || Math.max(alon, blon) + deg * 1.8 < lon) continue;
+      const d = pointSegmentDistanceM(lat, lon, alat, alon, blat, blon);
+      if (best === null || d < best) best = d;
+    }
+    if (best !== null && best <= radiusM) {
+      // A copy: the collection is fetched once and reused for every home
+      // clicked after this one, so the distance must not stick to it.
+      hits.push([best, {
+        ...feature,
+        properties: { ...feature.properties, distance_m: Math.round(best) },
+      }]);
+    }
+  }
+
+  hits.sort((x, y) => x[0] - y[0]);
+  return { type: "FeatureCollection", features: hits.map(h => h[1]) };
+}
+
 async function showBusesNear(lat, lon) {
   const radius = BUS_RADIUS_M;
   const box = document.getElementById("bus-result");
   box.hidden = false;
   box.innerHTML = `<div class="bus-row">Looking…</div>`;
 
-  const geo = await fetchJson(`/api/bus/near?lat=${lat}&lon=${lon}&radius=${radius}`);
-  if (!geo) { box.innerHTML = `<div class="bus-row">Could not load routes.</div>`; return; }
+  // 112 KB gzipped, fetched on the first bus question and kept for the rest.
+  if (!state.busRoutes) state.busRoutes = await fetchJson("data/geo/bus.geojson");
+  if (!state.busRoutes) {
+    box.innerHTML = `<div class="bus-row">Could not load routes.</div>`;
+    return;
+  }
+
+  const geo = routesNear(state.busRoutes, lat, lon, radius);
 
   if (state.busLayer) map.removeLayer(state.busLayer);
-
   state.busLayer = L.geoJSON(geo, {
     style: { color: BUS_YELLOW, weight: 3.5, opacity: 0.95, lineCap: "round" },
   }).addTo(map);
