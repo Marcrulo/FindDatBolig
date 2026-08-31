@@ -163,6 +163,125 @@ function regroup(input) {
   input.setSelectionRange(pos, pos);
 }
 
+/* ---------- the filter, which used to be SQL ---------- */
+
+/* Ranges, as [parameter, column]. A missing high end means the filter only
+   sets a floor. */
+const RANGE_FILTERS = [
+  ["price_min", "price", 1], ["price_max", "price", -1],
+  ["area_min", "housing_area", 1], ["area_max", "housing_area", -1],
+  ["lot_min", "lot_area", 1], ["lot_max", "lot_area", -1],
+  ["rooms_min", "rooms", 1], ["rooms_max", "rooms", -1],
+  ["year_min", "year_built", 1], ["year_max", "year_built", -1],
+  ["ppa_min", "price_per_area", 1], ["ppa_max", "price_per_area", -1],
+  ["expense_min", "monthly_expense", 1], ["expense_max", "monthly_expense", -1],
+  ["dom_min", "days_on_market", 1], ["dom_max", "days_on_market", -1],
+  /* The motorway slider runs the other way round to everything else: it sets
+     a minimum, because a motorway is a thing to be far from. */
+  ["motorway_min", "dist_motorway_m", 1],
+];
+
+const TRANSIT_COLUMNS = [
+  ["dist_s_train_m", "s_train_max"],
+  ["dist_metro_m", "metro_max"],
+  ["dist_letbane_m", "letbane_max"],
+  ["dist_regional_m", "regional_max"],
+];
+
+const BOOLEAN_FILTERS = [["balcony", "has_balcony"], ["elevator", "has_elevator"],
+                         ["terrace", "has_terrace"]];
+
+/* Every key the sort accepts. The table's clickable headers are derived from
+   this below rather than listed again - two lists that have to agree is the
+   thing this whole change is getting rid of. */
+const SORTABLE_KEYS = new Set([
+  "price", "price_per_area", "housing_area", "lot_area", "rooms", "year_built",
+  "days_on_market", "monthly_expense", "dist_s_train_m", "dist_metro_m",
+  "dist_letbane_m", "dist_regional_m", "dist_motorway_m",
+]);
+
+function matchesFilters(l, p) {
+  for (const [key, column, sign] of RANGE_FILTERS) {
+    const limit = asNumber(p.get(key));
+    if (limit == null) continue;
+    const value = asNumber(l[column]);
+    // SQL compares NULL to nothing, so a home with no value never matched.
+    if (value == null) return false;
+    if (sign > 0 ? value < limit : value > limit) return false;
+  }
+
+  /* The public transport ceilings are alternatives, not requirements: a home
+     300 m from a Metro is well connected whether or not it is also near an
+     S-train. Requiring all of them at once would only ever match the few
+     interchanges. One slider sets the same ceiling on every system; the
+     per-system parameters override it, so older links keep their meaning. */
+  const general = asNumber(p.get("transit_max"));
+  const ceilings = TRANSIT_COLUMNS
+    .map(([column, key]) => [column, asNumber(p.get(key)) ?? general])
+    .filter(([, limit]) => limit != null);
+  if (ceilings.length) {
+    const near = ceilings.some(([column, limit]) => {
+      const d = asNumber(l[column]);
+      return d != null && d <= limit;
+    });
+    if (!near) return false;
+  }
+
+  for (const [key, column] of [["types", "address_type"],
+                               ["municipalities", "municipality_slug"]]) {
+    const chosen = p.getAll(key).filter(v => v !== "");
+    if (chosen.length && !chosen.includes(l[column])) return false;
+  }
+
+  /* Energy is filtered by step, not by the exact label: A2010, A2015, A2020
+     and the older A1 are one green on the scale and one chip in the list, so
+     asking for A has to find all of them. */
+  const energy = p.getAll("energy").filter(v => v !== "");
+  if (energy.length && !energy.includes(energyStep(l.energy_label))) return false;
+
+  for (const [key, column] of BOOLEAN_FILTERS) {
+    if (p.get(key) === "true" && l[column] !== 1) return false;
+  }
+
+  if (p.get("price_drop") === "true" && !(asNumber(l.price_change_pct) < 0)) {
+    return false;
+  }
+
+  /* The shortlist sends an empty value when nothing is starred. Falling
+     through to "no filter" would show the whole region as your favourites. */
+  if (p.has("ids") && !p.getAll("ids").includes(l.case_id)) return false;
+
+  const q = (p.get("q") || "").trim().toLowerCase();
+  if (q) {
+    const haystack = [l.address, l.city, l.title].filter(Boolean).join(" ").toLowerCase();
+    if (!haystack.includes(q)) return false;
+  }
+
+  return true;
+}
+
+/* "ORDER BY col IS NULL, col" - a home with no year built is not a home built
+   in year zero, so it sorts last whichever way round the column runs. */
+function sortListings(listings, sort, desc) {
+  const key = SORTABLE_KEYS.has(sort) ? sort : "price";
+  const direction = desc ? -1 : 1;
+  return listings.slice().sort((x, y) => {
+    const a = asNumber(x[key]), b = asNumber(y[key]);
+    if (a == null && b == null) return 0;
+    if (a == null) return 1;
+    if (b == null) return -1;
+    return (a - b) * direction;
+  });
+}
+
+function queryListings(all, p) {
+  const matched = all.filter(l => matchesFilters(l, p));
+  return {
+    total: matched.length,
+    listings: sortListings(matched, p.get("sort"), p.get("desc") === "true"),
+  };
+}
+
 function params() {
   const p = new URLSearchParams();
   const put = (k, v) => { if (v !== "" && v != null) p.set(k, v); };
@@ -756,13 +875,11 @@ const COLUMNS = [
   ["days_on_market", "Days", true, num],
 ];
 
-// Columns the API can sort on. The rest stay plain headers rather than
-// looking clickable and doing nothing.
-const SORTABLE_COLUMNS = new Set([
-  "price", "price_per_area", "housing_area", "lot_area", "rooms",
-  "year_built", "days_on_market", "dist_s_train_m", "dist_metro_m",
-  "dist_letbane_m", "dist_regional_m",
-]);
+/* Which headers are clickable: the sortable keys that are actually columns.
+   The rest stay plain rather than looking clickable and doing nothing. */
+const SORTABLE_COLUMNS = new Set(
+  COLUMNS.map(c => c[0]).filter(key => SORTABLE_KEYS.has(key))
+);
 
 /* Clicking a header sorts by it, and clicking again reverses. The sort is
    the one the API applies, so it orders the whole result set and not just

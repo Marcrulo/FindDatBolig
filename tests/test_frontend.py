@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-@pytest.mark.parametrize("suite", ["app.test.mjs", "init.test.mjs"])
+@pytest.mark.parametrize("suite", ["app.test.mjs", "init.test.mjs", "filter.test.mjs"])
 def test_the_browser_code_passes_its_own_checks(suite):
     result = subprocess.run(
         ["node", f"tests/frontend/{suite}"],
