@@ -56,11 +56,16 @@ class ScrapeTooSmall(RuntimeError):
 
 
 def listings(conn: sqlite3.Connection) -> list[dict]:
-    """Every in-view listing, as the front end will hold it."""
+    """Every in-view listing, as the front end will hold it.
+
+    In no particular order: the browser sorts on every query anyway, and
+    natural order keeps each municipality's listings adjacent, which is
+    worth about 15% of the gzipped payload.
+    """
     conn.row_factory = sqlite3.Row
     sql = (
         f"SELECT {', '.join(LIST_COLUMNS)} FROM listings "
-        f"WHERE lat IS NOT NULL AND {IN_VIEW} ORDER BY price"
+        f"WHERE lat IS NOT NULL AND {IN_VIEW}"
     )
     return [dict(r) for r in conn.execute(sql, IN_VIEW_VALUES)]
 
