@@ -11,6 +11,7 @@ import json
 import sqlite3
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Iterator
 
 import httpx
@@ -152,6 +153,35 @@ def upsert(conn: sqlite3.Connection, rows: list[dict], now: str) -> tuple[int, i
     conn.commit()
     new = len([i for i in ids if i not in existing])
     return (new, len(rows) - new)
+
+
+def seed_history(conn: sqlite3.Connection, path: Path) -> int:
+    """Carry `first_seen_at` over from the previous deployment.
+
+    Nothing is committed and no cache is kept, so the live site is the only
+    record of when a home first appeared. Stub rows are enough: `upsert`
+    leaves `first_seen_at` out of its ON CONFLICT update list, so once the
+    row exists the date is preserved for free.
+    """
+    path = Path(path)
+    if not path.exists():
+        return 0
+    try:
+        previous = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return 0
+
+    rows = [
+        (l["case_id"], l["first_seen_at"])
+        for l in previous
+        if l.get("case_id") and l.get("first_seen_at")
+    ]
+    conn.executemany(
+        "INSERT OR IGNORE INTO listings (case_id, first_seen_at) VALUES (?, ?)",
+        rows,
+    )
+    conn.commit()
+    return len(rows)
 
 
 def run(conn: sqlite3.Connection, municipalities: list[str] | None = None) -> dict:

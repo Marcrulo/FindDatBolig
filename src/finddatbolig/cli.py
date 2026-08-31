@@ -13,6 +13,9 @@ from .db import connect
 
 def cmd_ingest(args) -> int:
     conn = connect()
+    if args.seed_from:
+        carried = ingest.seed_history(conn, args.seed_from)
+        print(f"carried {carried} first-seen dates over from the last deploy")
     print(f"Scraping {len(args.municipalities or MUNICIPALITIES)} municipalities...")
     totals = ingest.run(conn, args.municipalities)
     print(f"{totals['new']} new, {totals['updated']} updated, {totals['skipped']} skipped")
@@ -79,6 +82,13 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("ingest", help="scrape listings from Boligsiden")
     p.add_argument("municipalities", nargs="*", help="slugs; defaults to all configured")
     p.add_argument("--skip-distances", action="store_true")
+    p.add_argument(
+        "--seed-from",
+        type=Path,
+        default=None,
+        help="the previous deployment's listings.json, so first_seen_at "
+             "survives a rebuild that starts from an empty database",
+    )
     p.set_defaults(func=cmd_ingest)
 
     p = sub.add_parser("geo", help="rebuild map layers from OpenStreetMap")
