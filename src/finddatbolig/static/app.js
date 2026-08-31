@@ -64,6 +64,7 @@ const state = {
   selected: null,     // the listing whose detail panel is open
   busLayer: null,
   busRoutes: null,
+  loadFailed: false,  // a data file did not arrive; do not blame the database
 };
 
 /* Esri's canvas has no tiles past z16, but a street at z16 is still a street
@@ -315,7 +316,7 @@ function params() {
   return p;
 }
 
-/* The API takes sort and desc as separate parameters. */
+/* queryListings takes sort and desc as separate parameters. */
 function apiParams() {
   const p = params();
   const [sort, dir] = (p.get("order") || "price").split(":");
@@ -336,11 +337,7 @@ async function load() {
   renderActiveFilters();
 
   const count = document.getElementById("count");
-  count.textContent = "Searching…";
-  document.body.classList.add("busy");
-
   const data = queryListings(state.all, apiParams());
-  document.body.classList.remove("busy");
 
   state.listings = data.listings;
   count.textContent = `${num(data.total)} homes`;
@@ -364,6 +361,10 @@ function clearStatus() { document.getElementById("status").hidden = true; }
    asking what the result would be without each one in turn. "No results" on
    its own leaves you to guess which of a dozen controls to loosen. */
 function explainEmptyResult() {
+  // A failed download already left a truer message on screen than anything
+  // this function can work out from an empty array.
+  if (state.loadFailed) return;
+
   const active = activeFilters();
   if (!active.length) {
     setStatus("No homes in the database yet.");
@@ -995,9 +996,20 @@ function drawTable() {
 /* ---------- wiring ---------- */
 
 async function init() {
-  const meta = await fetchJson("data/meta.json") || { bounds: {}, types: [],
-    municipalities: [], energy: [] };
-  state.all = await fetchJson("data/listings.json") || [];
+  const loaded = await fetchJson("data/meta.json");
+  const homes = await fetchJson("data/listings.json");
+  state.all = homes || [];
+  const meta = loaded || { bounds: {}, types: [], municipalities: [], energy: [] };
+
+  /* An empty page after a failed download looks exactly like an empty
+     database, and saying the database is empty would be a lie about 7,000
+     homes. Say which file did not arrive instead. */
+  if (!homes || !loaded) {
+    state.loadFailed = true;
+    setStatus(!homes
+      ? "Could not load the homes. Reload the page to try again."
+      : "Could not load the filters. Reload the page to try again.");
+  }
 
   /* The build writes one rectangle of the country and nothing outside it, so
      the map opens on that rectangle: no panning out to a coastline with no
@@ -1158,7 +1170,7 @@ function restoreFromUrl() {
     p.get("order") ||
     (p.get("sort") ? p.get("sort") + (p.get("desc") ? ":desc" : "") : null);
   // Only accept an order the select actually offers; anything else would
-  // leave it blank and the next request would ask the API to sort by nothing.
+  // leave it blank and the next query would sort by nothing.
   if (order && [...sortSelect.options].some(o => o.value === order)) {
     sortSelect.value = order;
   }

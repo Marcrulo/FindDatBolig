@@ -50,28 +50,43 @@ const leaflet = new Proxy(function () {}, {
 });
 globalThis.L = leaflet;
 
+/* One set of bodies, two runs: the happy path, then a run where the host does
+   not have the homes file. */
+const bodyFor = (u) =>
+  u.includes("data/meta.json")
+    ? { types: [], municipalities: [], energy: [], bounds: { total: 0 },
+        view_bbox: [55.45, 11.95, 56.06, 12.75] }
+    : u.includes("data/listings.json")
+    ? [{ case_id: "a", lat: 55.7, lon: 12.5, price: 1 }]
+    : u.includes("data/stations.json") ? []
+    : u.includes("data/geo") ? { type: "FeatureCollection", features: [] }
+    : {};
+
 const asked = [];
-globalThis.fetch = async (url) => {
-  asked.push(String(url).split("?")[0]);
+const stubFetch = (missing) => async (url) => {
   const u = String(url);
-  const body =
-    u.includes("data/meta.json")
-      ? { types: [], municipalities: [], energy: [], bounds: { total: 0 },
-          view_bbox: [55.45, 11.95, 56.06, 12.75] }
-      : u.includes("data/listings.json")
-      ? [{ case_id: "a", lat: 55.7, lon: 12.5, price: 1 }]
-      : u.includes("data/stations.json") ? []
-      : u.includes("data/geo") ? { type: "FeatureCollection", features: [] }
-      : {};
-  return { ok: true, status: 200, json: async () => body };
+  asked.push(u.split("?")[0]);
+  if (missing && u.includes(missing)) {
+    return { ok: false, status: 404, json: async () => ({}) };
+  }
+  return { ok: true, status: 200, json: async () => bodyFor(u) };
 };
+globalThis.fetch = stubFetch(null);
 
 const source = fs.readFileSync("src/finddatbolig/static/app.js", "utf8");
-let failed = 0;
-try {
-  await new Function(
+const run = () =>
+  new Function(
     `return (async () => { ${source.replace(/\ninit\(\);\s*$/, "")}\n await init(); })()`
   )();
+
+let failed = 0;
+function report(name, fn) {
+  try { fn(); console.log(`ok   ${name}`); }
+  catch (e) { failed++; console.log(`FAIL ${name}\n     ${e.message}`); }
+}
+
+try {
+  await run();
   console.log("ok   init() runs to completion");
 } catch (e) {
   failed++;
@@ -90,6 +105,13 @@ const checks = {
     assert.deepStrictEqual(server, [],
       `still asking a server for ${JSON.stringify(server)}`);
   },
+  "it keeps the homes it fetched"() {
+    // The count is the only place the payload becomes visible: one listing in
+    // means "1 homes" out. Fetching the file and dropping it reads "0 homes",
+    // which is what every other check here would happily accept.
+    assert.strictEqual(document.getElementById("count").textContent, "1 homes",
+      "the fetched listings never reached state.all");
+  },
   "it builds one toggle per transit system"() {
     const buttons = appended.filter((n) => n.tagName === "BUTTON");
     assert.ok(buttons.length >= 5,
@@ -102,8 +124,26 @@ const checks = {
   },
 };
 
-for (const [name, fn] of Object.entries(checks)) {
-  try { fn(); console.log(`ok   ${name}`); }
-  catch (e) { failed++; console.log(`FAIL ${name}\n     ${e.message}`); }
-}
+for (const [name, fn] of Object.entries(checks)) report(name, fn);
+
+/* Second run: the homes file is not there. Every listing lives in one file
+   now, so losing it empties the page - and an empty page is indistinguishable
+   from an empty database unless the page says which happened. It must not
+   claim the database is empty, because it is not. */
+for (const key of Object.keys(registry)) delete registry[key];
+appended.length = 0;
+globalThis.fetch = stubFetch("data/listings.json");
+
+let threw = null;
+try { await run(); } catch (e) { threw = e; }
+
+report("a missing homes file does not claim the database is empty", () => {
+  assert.strictEqual(threw, null, `init() threw: ${threw && threw.message}`);
+  const status = registry.status ? String(registry.status.innerHTML) : "";
+  assert.ok(!/database/i.test(status),
+    `blamed the database for a failed download: ${JSON.stringify(status)}`);
+  assert.match(status, /could not load/i,
+    `said nothing about the failed download; status was ${JSON.stringify(status)}`);
+});
+
 process.exit(failed ? 1 : 0);
