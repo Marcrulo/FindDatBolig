@@ -82,16 +82,6 @@ CREATE INDEX IF NOT EXISTS idx_listings_area ON listings(housing_area);
 CREATE INDEX IF NOT EXISTS idx_listings_muni ON listings(municipality_slug);
 CREATE INDEX IF NOT EXISTS idx_listings_type ON listings(address_type);
 CREATE INDEX IF NOT EXISTS idx_listings_seen ON listings(last_seen_at);
-
--- Stations for every rail system we care about, from OpenStreetMap.
-CREATE TABLE IF NOT EXISTS stations (
-    station_id  TEXT PRIMARY KEY,
-    system      TEXT NOT NULL,   -- s_train | metro | letbane | regional
-    name        TEXT,
-    lat         REAL,
-    lon         REAL
-);
-CREATE INDEX IF NOT EXISTS idx_stations_system ON stations(system);
 """
 
 

@@ -50,7 +50,7 @@ def cmd_serve(args) -> int:
 def cmd_status(args) -> int:
     conn = connect()
     total = conn.execute("SELECT COUNT(*) FROM listings").fetchone()[0]
-    stations = conn.execute("SELECT COUNT(*) FROM stations").fetchone()[0]
+    stations = sum(len(v) for v in distances.load_stations().values())
     updated = conn.execute("SELECT MAX(last_seen_at) FROM listings").fetchone()[0]
     print(f"listings: {total}\nstations: {stations}\nlast scrape: {updated}")
     conn.close()

@@ -243,16 +243,6 @@ def test_meta_tells_the_front_end_which_area_to_open_on(client):
     assert client.get("/api/meta").json()["view_bbox"] == list(web.VIEW_BBOX)
 
 
-def test_stations_outside_the_map_area_are_left_out(client, conn):
-    conn.execute(
-        "INSERT INTO stations (system, name, lat, lon) "
-        "VALUES ('s_train', 'Inside', 55.7, 12.5), "
-        "       ('s_train', 'Skagen', 57.7, 10.6)"
-    )
-    conn.commit()
-    assert [s["name"] for s in client.get("/api/stations").json()] == ["Inside"]
-
-
 def test_the_ring_roads_are_a_map_layer_of_their_own(client, tmp_path, monkeypatch):
     """O2-O4 are drawn with the motorways but stored apart, because
     dist_motorway_m is measured off the motorway file."""

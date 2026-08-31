@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import sqlite3
 import zipfile
 from collections import defaultdict
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import httpx
 
-from .config import DATA_DIR, OSM_BBOX
+from .config import DATA_DIR, OSM_BBOX, STATIONS_PATH
 from .layers import write_geojson
 from .simplify import simplify
 
@@ -99,7 +100,10 @@ def _covers_new_ground(points, seen: set, cell: float = 0.002) -> bool:
 
 
 def build(conn: sqlite3.Connection) -> dict:
-    """Write the transit GeoJSON layers and fill in the stations table."""
+    """Write the transit GeoJSON layers and the stations file.
+
+    Takes `conn` for now because `geo.run(conn, ...)` passes it; unused here.
+    """
     path = download()
     counts: dict[str, int] = {}
 
@@ -187,13 +191,18 @@ def build(conn: sqlite3.Connection) -> dict:
         write_geojson(layer, features.get(layer, []))
         counts[layer] = len(features.get(layer, []))
 
-    conn.execute("DELETE FROM stations")
-    conn.executemany(
-        "INSERT OR REPLACE INTO stations (station_id, system, name, lat, lon) "
-        "VALUES (?,?,?,?,?)",
-        stations,
+    STATIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    STATIONS_PATH.write_text(
+        json.dumps(
+            [
+                {"station_id": sid, "system": system, "name": name,
+                 "lat": lat, "lon": lon}
+                for sid, system, name, lat, lon in stations
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
     )
-    conn.commit()
     counts["stations"] = len(stations)
     return counts
 

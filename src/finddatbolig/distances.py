@@ -12,8 +12,9 @@ import json
 import math
 import sqlite3
 from collections import defaultdict
+from pathlib import Path
 
-from .config import GEO_DIR
+from .config import GEO_DIR, STATIONS_PATH
 
 EARTH_RADIUS_M = 6_371_000.0
 
@@ -155,16 +156,28 @@ def nearest_station(
     return (best_name, round(best_dist) if best_dist is not None else None)
 
 
-def update_all(conn: sqlite3.Connection) -> int:
+SYSTEMS = ("s_train", "metro", "letbane", "regional")
+
+
+def load_stations(path: Path = STATIONS_PATH) -> dict[str, list[tuple[str, float, float]]]:
+    """Stations grouped by system, from the file `fdb geo` writes.
+
+    Every system gets a key whether or not it has stations, so callers can
+    index without guarding - a missing file just means every distance comes
+    back None, which is what `fdb distances` before `fdb geo` should do.
+    """
+    grouped: dict[str, list[tuple[str, float, float]]] = {s: [] for s in SYSTEMS}
+    if not Path(path).exists():
+        return grouped
+    for s in json.loads(Path(path).read_text(encoding="utf-8")):
+        if s["system"] in grouped:
+            grouped[s["system"]].append((s["name"], s["lat"], s["lon"]))
+    return grouped
+
+
+def update_all(conn: sqlite3.Connection, stations_path: Path = STATIONS_PATH) -> int:
     """Fill in the transit-proximity columns for every listing."""
-    systems = {}
-    for system in ("s_train", "metro", "letbane", "regional"):
-        systems[system] = [
-            (r["name"], r["lat"], r["lon"])
-            for r in conn.execute(
-                "SELECT name, lat, lon FROM stations WHERE system = ?", (system,)
-            )
-        ]
+    systems = load_stations(stations_path)
 
     motorways = SegmentIndex(_load_segments("motorway"))
 
@@ -176,7 +189,7 @@ def update_all(conn: sqlite3.Connection) -> int:
     for row in rows:
         lat, lon = row["lat"], row["lon"]
         values = {}
-        for system in ("s_train", "metro", "letbane", "regional"):
+        for system in SYSTEMS:
             name, dist = nearest_station(lat, lon, systems[system])
             values[system] = (dist, name)
         motorway = motorways.nearest_m(lat, lon) if motorways.segments else None

@@ -4,7 +4,14 @@ from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 DB_PATH = DATA_DIR / "boliger.db"
-GEO_DIR = DATA_DIR / "geo"
+
+# Built by `fdb geo` and committed, unlike everything in data/. The transport
+# network changes about never, and rebuilding it needs a 51 MB GTFS download
+# plus an Overpass query that throttles by IP - neither belongs on a weekly
+# cron. Committing 1.6 MB once is the cheaper trade.
+ASSETS_DIR = Path(__file__).resolve().parents[2] / "assets"
+GEO_DIR = ASSETS_DIR / "geo"
+STATIONS_PATH = ASSETS_DIR / "stations.json"
 
 # Greater Copenhagen: Region Hovedstaden (minus the islands) plus the
 # Sjaelland municipalities inside S-train / Letbane reach.

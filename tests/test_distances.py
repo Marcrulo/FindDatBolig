@@ -1,10 +1,13 @@
 """Distance maths, checked against places whose separation is known."""
 
+import json
+
 import pytest
 
 from finddatbolig.distances import (
     SegmentIndex,
     haversine,
+    load_stations,
     nearest_station,
     point_segment_distance_m,
 )
@@ -68,3 +71,30 @@ def test_a_far_away_segment_is_still_found():
 
 def test_an_index_with_no_segments_has_no_answer():
     assert SegmentIndex([]).nearest_m(55.7, 12.5) is None
+
+
+def test_stations_are_read_from_the_committed_file(tmp_path):
+    """The stations table is gone: distances read the file fdb geo writes,
+    so a CI run needs no database seeded from a 51 MB GTFS download."""
+    path = tmp_path / "stations.json"
+    path.write_text(json.dumps([
+        {"station_id": "s1", "system": "s_train", "name": "Valby",
+         "lat": 55.6633, "lon": 12.5142},
+        {"station_id": "m1", "system": "metro", "name": "Enghave Plads",
+         "lat": 55.6686, "lon": 12.5433},
+    ]), encoding="utf-8")
+
+    stations = load_stations(path)
+
+    assert stations["s_train"] == [("Valby", 55.6633, 12.5142)]
+    assert stations["metro"] == [("Enghave Plads", 55.6686, 12.5433)]
+    # Every system the distance columns cover has a key, even with no stations.
+    assert stations["letbane"] == []
+    assert stations["regional"] == []
+
+
+def test_a_missing_stations_file_is_not_a_crash(tmp_path):
+    # `fdb distances` before `fdb geo` has ever run: no distances, no traceback.
+    assert load_stations(tmp_path / "nope.json") == {
+        "s_train": [], "metro": [], "letbane": [], "regional": [],
+    }
