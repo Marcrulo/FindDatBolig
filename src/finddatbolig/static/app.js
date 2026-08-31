@@ -229,6 +229,10 @@ function matchesFilters(l, p) {
 
   for (const [key, column] of [["types", "address_type"],
                                ["municipalities", "municipality_slug"]]) {
+    // An empty value here just means the chip list is unset - nothing was
+    // deliberately chosen, so it matches everything. That is not the same
+    // statement as an empty "ids" below, which is a real, deliberate filter
+    // for nothing at all - do not "fix" the two to agree.
     const chosen = p.getAll(key).filter(v => v !== "");
     if (chosen.length && !chosen.includes(l[column])) return false;
   }

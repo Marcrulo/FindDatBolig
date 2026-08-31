@@ -43,7 +43,9 @@ LIST_COLUMNS = [
     "price_per_area", "price_change_pct", "monthly_expense", "housing_area",
     "lot_area", "basement_area", "rooms", "floors", "year_built",
     "energy_label", "has_balcony", "has_elevator", "has_terrace",
-    "days_on_market", "image_url", "realtor", "case_url", "first_seen_at",
+    "days_on_market", "image_url", "realtor",
+    "title",  # not displayed anywhere - carried so free text can search it
+    "case_url", "first_seen_at",
     "net_mortgage", "latest_valuation", "council_tax_pct",
     "dist_s_train_m", "nearest_s_train", "dist_metro_m", "nearest_metro",
     "dist_letbane_m", "nearest_letbane", "dist_regional_m", "nearest_regional",

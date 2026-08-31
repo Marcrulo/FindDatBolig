@@ -40,6 +40,16 @@ const tests = {
     assert.deepStrictEqual(ids("price_min=3000000&price_max=4500000"),
       new Set(["a", "c"]));
   },
+  "a range filter excludes a home with no value for that column"() {
+    // SQL compares NULL to nothing, so a home with no recorded lot size
+    // never matched a lot-size range either. A missing lot is not a lot of
+    // zero, in either direction.
+    const homes = HOMES.concat([{ case_id: "no-lot", lot_area: null }]);
+    const got = query => new Set(
+      app.queryListings(homes, new URLSearchParams(query)).listings.map(l => l.case_id));
+    assert.ok(!got("lot_min=100").has("no-lot"));
+    assert.ok(!got("lot_max=500").has("no-lot"));
+  },
   "the transit sliders are alternatives, not requirements"() {
     // "c" is 900 m from an S-train and 250 m from the Metro. Asking for both
     // within 500 m still matches it on the Metro alone - requiring both at
@@ -104,6 +114,14 @@ const tests = {
       .listings.map(l => l.case_id);
     assert.deepStrictEqual(order("sort=price"), ["a", "c", "b"]);
     assert.deepStrictEqual(order("sort=price&desc=true"), ["b", "c", "a"]);
+  },
+  "sortListings returns a new array rather than reordering its input"() {
+    // state.all is sorted on every query - sorting in place would scramble
+    // the source data the next filter runs against.
+    const input = HOMES.slice();
+    const before = input.map(l => l.case_id);
+    app.sortListings(input, "price", false);
+    assert.deepStrictEqual(input.map(l => l.case_id), before);
   },
   "a home with nothing in the sort column goes last either way"() {
     // "ORDER BY col IS NULL, col" - a missing year is not year zero.

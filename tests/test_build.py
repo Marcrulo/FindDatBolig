@@ -50,6 +50,14 @@ def test_the_build_carries_every_column_the_detail_panel_prints(filled, tmp_path
         assert column in listing, f"the detail panel prints {column}"
 
 
+def test_the_build_carries_the_title_for_free_text_search(filled, tmp_path):
+    # Not for the detail panel - nothing renders it - but the free-text box
+    # searches address, city and headline, and the headline lives here.
+    build.run(filled, tmp_path)
+    listing = json.loads((tmp_path / "data/listings.json").read_text())[0]
+    assert "title" in listing, "the free-text filter searches the headline"
+
+
 def test_meta_offers_one_chip_for_the_whole_a_step(filled, tmp_path):
     # A2020 and a plain A are one green on the scale and one chip in the list.
     build.run(filled, tmp_path)
