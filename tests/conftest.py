@@ -11,9 +11,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 @pytest.fixture
 def conn() -> sqlite3.Connection:
-    # check_same_thread: the FastAPI test client serves requests on
-    # another thread, and this one connection is shared with it.
-    c = sqlite3.connect(":memory:", check_same_thread=False)
+    c = sqlite3.connect(":memory:")
     c.row_factory = sqlite3.Row
     c.executescript(SCHEMA)
     yield c

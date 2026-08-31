@@ -45,9 +45,28 @@ def cmd_distances(args) -> int:
 
 
 def cmd_serve(args) -> int:
-    import uvicorn
+    """Hand over the built site. A preview harness, not an application server.
 
-    uvicorn.run("finddatbolig.web:app", host=args.host, port=args.port, reload=args.reload)
+    Nothing runs at request time here or on Pages - the difference between
+    this and production is which process is reading the files off disk.
+    """
+    import functools
+    import http.server
+
+    if not (args.directory / "index.html").exists():
+        print(f"nothing built at {args.directory} - run: uv run fdb build",
+              file=sys.stderr)
+        return 1
+
+    handler = functools.partial(
+        http.server.SimpleHTTPRequestHandler, directory=str(args.directory)
+    )
+    server = http.server.ThreadingHTTPServer((args.host, args.port), handler)
+    print(f"http://{args.host}:{args.port}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print()
     return 0
 
 
@@ -119,10 +138,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.set_defaults(func=cmd_build)
 
-    p = sub.add_parser("serve", help="run the local web app")
+    p = sub.add_parser("serve", help="preview the built site")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
-    p.add_argument("--reload", action="store_true")
+    p.add_argument("--directory", type=Path, default=Path("site"))
     p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser("status", help="what is currently in the database")

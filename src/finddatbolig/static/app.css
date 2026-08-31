@@ -622,11 +622,6 @@ tbody tr:hover { background: var(--panel-2); }
 }
 .relax:hover { background: var(--accent); color: #04252a; }
 
-/* Dim the map while a search is in flight, so a slow query reads as busy
-   rather than as an empty result. */
-body.busy #map { opacity: 0.55; transition: opacity 0.15s; }
-body.busy { cursor: progress; }
-
 /* ---------- shortlist ---------- */
 
 

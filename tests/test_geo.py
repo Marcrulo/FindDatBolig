@@ -1,10 +1,8 @@
 """Turning OpenStreetMap relations into map layers."""
 
-import json
-
 import pytest
 
-from finddatbolig import buses, gtfs
+from finddatbolig import gtfs
 from finddatbolig.simplify import simplify
 
 
@@ -43,57 +41,6 @@ def test_simplify_keeps_a_real_corner():
 
 def test_simplify_leaves_short_lines_alone():
     assert simplify([(0, 0), (5, 5)], 100) == [(0, 0), (5, 5)]
-
-
-@pytest.fixture
-def bus_layer(tmp_path, monkeypatch):
-    """Two routes: one running past the test point, one far away."""
-    layer = {
-        "type": "FeatureCollection",
-        "features": [
-            {
-                "type": "Feature",
-                "properties": {"ref": "5C"},
-                # About 110 m north of (55.700, 12.500).
-                "geometry": {
-                    "type": "MultiLineString",
-                    "coordinates": [[[12.49, 55.701], [12.51, 55.701]]],
-                },
-            },
-            {
-                "type": "Feature",
-                "properties": {"ref": "350S"},
-                "geometry": {
-                    "type": "MultiLineString",
-                    "coordinates": [[[12.49, 55.760], [12.51, 55.760]]],
-                },
-            },
-        ],
-    }
-    monkeypatch.setattr(buses, "GEO_DIR", tmp_path)
-    (tmp_path / "bus.geojson").write_text(json.dumps(layer), encoding="utf-8")
-    buses._routes.cache_clear()
-    yield
-    buses._routes.cache_clear()
-
-
-def test_only_routes_inside_the_radius_come_back(bus_layer):
-    result = buses.near(55.700, 12.500, 300)
-    assert [f["properties"]["ref"] for f in result["features"]] == ["5C"]
-
-
-def test_a_wider_radius_picks_up_more_routes(bus_layer):
-    result = buses.near(55.700, 12.500, 10_000)
-    assert [f["properties"]["ref"] for f in result["features"]] == ["5C", "350S"]
-
-
-def test_each_route_reports_how_far_away_it_is(bus_layer):
-    hit = buses.near(55.700, 12.500, 300)["features"][0]
-    assert 90 < hit["properties"]["distance_m"] < 130
-
-
-def test_no_routes_nearby_is_an_empty_collection(bus_layer):
-    assert buses.near(54.0, 10.0, 500)["features"] == []
 
 
 # --- geocoding the official housing-area lists ---

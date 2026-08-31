@@ -98,3 +98,17 @@ def test_the_guard_cannot_trip_on_a_first_run(filled, tmp_path):
     # No previous deployment to compare against: build, do not refuse.
     build.run(filled, tmp_path, guard_against=tmp_path / "absent.json")
     assert (tmp_path / "data/listings.json").exists()
+
+
+def test_serving_needs_no_web_framework():
+    """The API is gone; what is left is handing over files. A web framework
+    to do that would be a dependency earning nothing."""
+    import tomllib
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    deps = tomllib.loads(
+        (root / "pyproject.toml").read_text(encoding="utf-8")
+    )["project"]["dependencies"]
+
+    assert not [d for d in deps if "fastapi" in d or "uvicorn" in d]
