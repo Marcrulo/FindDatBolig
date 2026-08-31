@@ -1,0 +1,92 @@
+"""`fdb build` writes the whole deployable, and refuses to write a bad one."""
+
+import json
+
+import pytest
+
+from finddatbolig import build
+
+# Two homes inside VIEW_BBOX and one far outside it, in Skagen.
+ROWS = [
+    ("a", 3_000_000, 80, "condo", "koebenhavn", "C", 55.70, 12.50),
+    ("b", 6_000_000, 140, "villa", "gentofte", "A2020", 55.75, 12.55),
+    ("far", 2_000_000, 90, "villa", "skagen", "B", 57.70, 10.60),
+]
+
+
+@pytest.fixture
+def filled(conn):
+    for case_id, price, area, typ, muni, energy, lat, lon in ROWS:
+        conn.execute(
+            "INSERT INTO listings (case_id, price, housing_area, address_type,"
+            " municipality, municipality_slug, energy_label, lat, lon,"
+            " price_per_area, first_seen_at, last_seen_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (case_id, price, area, typ, muni.title(), muni, energy, lat, lon,
+             price // area, "2026-08-01T00:00:00+00:00", "2026-08-31T00:00:00+00:00"),
+        )
+    conn.commit()
+    return conn
+
+
+def test_a_home_outside_the_map_area_is_never_written(filled, tmp_path):
+    """The map draws one rectangle; a home outside it does not exist as far
+    as the site is concerned, not even in the totals."""
+    build.run(filled, tmp_path)
+    written = json.loads((tmp_path / "data/listings.json").read_text())
+    assert {l["case_id"] for l in written} == {"a", "b"}
+    meta = json.loads((tmp_path / "data/meta.json").read_text())
+    assert meta["bounds"]["total"] == 2
+    assert "skagen" not in {m["value"] for m in meta["municipalities"]}
+
+
+def test_the_build_carries_every_column_the_detail_panel_prints(filled, tmp_path):
+    # There is no /api/listing/<id> any more: whatever the panel shows has to
+    # be in the one payload, or it cannot be shown at all.
+    build.run(filled, tmp_path)
+    listing = json.loads((tmp_path / "data/listings.json").read_text())[0]
+    for column in ("net_mortgage", "latest_valuation", "council_tax_pct",
+                   "first_seen_at", "case_url", "image_url", "realtor"):
+        assert column in listing, f"the detail panel prints {column}"
+
+
+def test_meta_offers_one_chip_for_the_whole_a_step(filled, tmp_path):
+    # A2020 and a plain A are one green on the scale and one chip in the list.
+    build.run(filled, tmp_path)
+    meta = json.loads((tmp_path / "data/meta.json").read_text())
+    assert meta["energy"] == ["A", "C"]
+
+
+def test_the_build_writes_the_front_end_beside_the_data(filled, tmp_path):
+    build.run(filled, tmp_path)
+    for name in ("index.html", "app.css", "app.js"):
+        assert (tmp_path / name).exists(), name
+    assert (tmp_path / "data/stations.json").exists()
+
+
+def test_a_build_that_quietly_dropped_a_layer_fails(filled, tmp_path):
+    """A missing layer is invisible on the map - the toggle is just dead.
+    This reads the committed assets/, which is what CI will read too."""
+    counts = build.run(filled, tmp_path)
+    for layer in ("s_train", "metro", "regional", "letbane", "motorway",
+                  "ring", "bus", "housing_areas"):
+        assert (tmp_path / f"data/geo/{layer}.geojson").exists(), layer
+        assert counts["layers"][layer] > 0, f"{layer} clipped away to nothing"
+
+
+def test_a_scrape_that_half_failed_is_not_deployed(filled, tmp_path):
+    """Boligsiden being down must leave last week's site standing, not
+    replace it with an empty map."""
+    previous = tmp_path / "prev.json"
+    previous.write_text(json.dumps([{"case_id": str(i)} for i in range(100)]))
+
+    with pytest.raises(build.ScrapeTooSmall):
+        build.run(filled, tmp_path / "site", guard_against=previous)
+
+    assert not (tmp_path / "site/data/listings.json").exists()
+
+
+def test_the_guard_cannot_trip_on_a_first_run(filled, tmp_path):
+    # No previous deployment to compare against: build, do not refuse.
+    build.run(filled, tmp_path, guard_against=tmp_path / "absent.json")
+    assert (tmp_path / "data/listings.json").exists()

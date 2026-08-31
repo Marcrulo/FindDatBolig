@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
-from . import distances, geo, ingest
+from . import build, distances, geo, ingest
 from .config import DATA_DIR, MUNICIPALITIES
 from .db import connect
 
@@ -57,6 +58,20 @@ def cmd_status(args) -> int:
     return 0
 
 
+def cmd_build(args) -> int:
+    conn = connect()
+    try:
+        counts = build.run(conn, args.out, args.guard_against)
+    except build.ScrapeTooSmall as err:
+        print(f"refusing to build: {err}", file=sys.stderr)
+        return 1
+    finally:
+        conn.close()
+    print(f"{counts['listings']} homes, {counts['stations']} stations, "
+          f"{len(counts['layers'])} layers -> {args.out}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="fdb", description="FindDatBolig")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -82,6 +97,17 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("distances", help="recompute transit proximity only")
     p.set_defaults(func=cmd_distances)
+
+    p = sub.add_parser("build", help="write the static site to site/")
+    p.add_argument("--out", type=Path, default=Path("site"))
+    p.add_argument(
+        "--guard-against",
+        type=Path,
+        default=None,
+        help="the previous deployment's listings.json; a scrape under half "
+             "its size refuses to build, leaving that deployment serving",
+    )
+    p.set_defaults(func=cmd_build)
 
     p = sub.add_parser("serve", help="run the local web app")
     p.add_argument("--host", default="127.0.0.1")

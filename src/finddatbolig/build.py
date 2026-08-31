@@ -1,0 +1,182 @@
+"""Assemble the static site.
+
+There is no server: every question the front end used to ask over HTTP is
+answered here once, at build time, and written to a file. The whole site is
+about 1.2 MB gzipped, which is what makes filtering 7,000 homes in the
+browser the simpler design rather than the clever one.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+from pathlib import Path
+
+from . import clip
+from .config import GEO_DIR, STATIONS_PATH, VIEW_BBOX
+
+STATIC_DIR = Path(__file__).parent / "static"
+
+# Nothing outside the map's field of view is written, from any file, so the
+# counts, the markers and the lines all describe the same area.
+IN_VIEW = "lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?"
+IN_VIEW_VALUES = [VIEW_BBOX[0], VIEW_BBOX[2], VIEW_BBOX[1], VIEW_BBOX[3]]
+
+# Property types rarer than this are noise in a filter list.
+MIN_TYPE_COUNT = 10
+
+# A scrape smaller than this fraction of the last one is a failure, not a
+# market crash.
+MIN_FRACTION_OF_PREVIOUS = 0.5
+
+LAYERS = ["s_train", "metro", "letbane", "regional", "motorway", "ring",
+          "bus", "housing_areas"]
+
+# Every column the front end reads - the list view, the table and the detail
+# panel together. `raw` and `description` are deliberately absent: `raw` is
+# 270 MB across the database and nothing reads it, and the panel has never
+# printed a description.
+LIST_COLUMNS = [
+    "case_id", "address", "zip_code", "city", "municipality",
+    "municipality_slug", "lat", "lon", "address_type", "price",
+    "price_per_area", "price_change_pct", "monthly_expense", "housing_area",
+    "lot_area", "basement_area", "rooms", "floors", "year_built",
+    "energy_label", "has_balcony", "has_elevator", "has_terrace",
+    "days_on_market", "image_url", "realtor", "case_url", "first_seen_at",
+    "net_mortgage", "latest_valuation", "council_tax_pct",
+    "dist_s_train_m", "nearest_s_train", "dist_metro_m", "nearest_metro",
+    "dist_letbane_m", "nearest_letbane", "dist_regional_m", "nearest_regional",
+    "dist_motorway_m",
+]
+
+
+class ScrapeTooSmall(RuntimeError):
+    """The fresh scrape is too far below the last one to be believable."""
+
+
+def listings(conn: sqlite3.Connection) -> list[dict]:
+    """Every in-view listing, as the front end will hold it."""
+    conn.row_factory = sqlite3.Row
+    sql = (
+        f"SELECT {', '.join(LIST_COLUMNS)} FROM listings "
+        f"WHERE lat IS NOT NULL AND {IN_VIEW} ORDER BY price"
+    )
+    return [dict(r) for r in conn.execute(sql, IN_VIEW_VALUES)]
+
+
+def meta(conn: sqlite3.Connection) -> dict:
+    """Everything the front end needs to build its filter controls."""
+    conn.row_factory = sqlite3.Row
+    types = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT address_type AS value, COUNT(*) AS count FROM listings "
+            f"WHERE address_type IS NOT NULL AND {IN_VIEW} GROUP BY 1 "
+            "HAVING COUNT(*) >= ? ORDER BY 2 DESC",
+            IN_VIEW_VALUES + [MIN_TYPE_COUNT],
+        )
+    ]
+    munis = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT municipality_slug AS value, municipality AS name, "
+            "COUNT(*) AS count FROM listings WHERE municipality IS NOT NULL "
+            f"AND {IN_VIEW} GROUP BY 1, 2 ORDER BY 3 DESC",
+            IN_VIEW_VALUES,
+        )
+    ]
+    # One chip per step of the scale, so A1, A2010, A2015 and A2020 arrive as
+    # a single A - the official scale draws them in one green.
+    energy = sorted({
+        "A" if r[0].startswith("A") else r[0]
+        for r in conn.execute(
+            "SELECT DISTINCT energy_label FROM listings "
+            f"WHERE energy_label IS NOT NULL AND {IN_VIEW}",
+            IN_VIEW_VALUES,
+        )
+    })
+    bounds = dict(
+        conn.execute(
+            "SELECT MIN(price) price_min, MAX(price) price_max, "
+            "MIN(housing_area) area_min, MAX(housing_area) area_max, "
+            "COUNT(*) total, MAX(last_seen_at) updated_at FROM listings "
+            f"WHERE {IN_VIEW}",
+            IN_VIEW_VALUES,
+        ).fetchone()
+    )
+    return {
+        "types": types,
+        "municipalities": munis,
+        "energy": energy,
+        "bounds": bounds,
+        # south, west, north, east - the map opens on exactly this.
+        "view_bbox": list(VIEW_BBOX),
+    }
+
+
+def _previous_count(path: Path | None) -> int | None:
+    """How many homes the last deployment had, or None if there was none."""
+    if path is None or not Path(path).exists():
+        return None
+    try:
+        return len(json.loads(Path(path).read_text(encoding="utf-8")))
+    except (ValueError, OSError):
+        return None
+
+
+def _write(path: Path, payload) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def run(
+    conn: sqlite3.Connection,
+    out: Path,
+    guard_against: Path | None = None,
+) -> dict:
+    """Write the whole site to `out`. Returns what it wrote.
+
+    `guard_against` is the previous deployment's listings.json. A scrape that
+    comes back under half of it is a failed scrape, not a market crash, so
+    nothing is written and the existing deployment keeps serving.
+    """
+    out = Path(out)
+    homes = listings(conn)
+
+    before = _previous_count(guard_against)
+    if before is not None and len(homes) < before * MIN_FRACTION_OF_PREVIOUS:
+        raise ScrapeTooSmall(
+            f"{len(homes)} homes against {before} last time - refusing to "
+            f"deploy. The previous site keeps serving."
+        )
+
+    out.mkdir(parents=True, exist_ok=True)
+    for name in ("index.html", "app.css", "app.js"):
+        shutil.copyfile(STATIC_DIR / name, out / name)
+
+    _write(out / "data/listings.json", homes)
+    _write(out / "data/meta.json", meta(conn))
+
+    stations = (
+        json.loads(STATIONS_PATH.read_text(encoding="utf-8"))
+        if STATIONS_PATH.exists()
+        else []
+    )
+    _write(out / "data/stations.json",
+           [s for s in stations if clip.contains(s["lat"], s["lon"])])
+
+    # Clipping 1,900 motorway segments used to happen per request behind an
+    # lru_cache. It happens once here instead.
+    written = {}
+    for layer in LAYERS:
+        source = GEO_DIR / f"{layer}.geojson"
+        if not source.exists():
+            continue
+        collection = clip.clip_collection(
+            json.loads(source.read_text(encoding="utf-8"))
+        )
+        _write(out / f"data/geo/{layer}.geojson", collection)
+        written[layer] = len(collection["features"])
+
+    return {"listings": len(homes), "stations": len(stations), "layers": written}
