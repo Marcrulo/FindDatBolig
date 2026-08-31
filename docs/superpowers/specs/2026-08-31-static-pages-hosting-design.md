@@ -111,9 +111,15 @@ and no committed database.
 
 ### Not shipping an empty map
 
-If the fresh scrape yields fewer than half the seeded count, `fdb build` exits
-non-zero and nothing is deployed. Pages keeps serving the previous build. The
-guard is skipped when there is no seed, so a first run cannot trip it.
+`fdb build --guard-against prev.json` compares the number of in-view listings
+it is about to write against the number in the previous deployment. Below half,
+it exits non-zero and writes nothing, so `deploy-pages` never runs and Pages
+keeps serving the previous build. Without the flag, or when `prev.json` is
+absent, there is no guard — so a first run cannot trip it.
+
+`build` owns the guard rather than `ingest` because it is the step that knows
+the in-view count, and because a scrape that half-failed is still worth having
+in the local database.
 
 ### Filtering in the browser
 
@@ -148,7 +154,9 @@ regardless: Pages serves the site at `/FindDatBolig/`, not at `/`.
 ### Deletions
 
 - `web.py` entirely. With the API routes gone, what is left is static file
-  serving, and `fdb serve` does that on stdlib `http.server` rooted at `site/`.
+  serving, which moves into `cli.py`'s `cmd_serve` as a stdlib `http.server`
+  rooted at `site/`. It keeps `--host` and `--port`; `--reload` goes, having
+  nothing left to reload.
 - `fastapi` and `uvicorn` leave `pyproject.toml`.
 - `buses.py`, ported to JavaScript.
 - The `stations` table.
