@@ -34,19 +34,36 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # No Actions cache here on purpose: it evicts after 7 days and this job
+      # runs weekly, so it would miss almost every time while still paying for
+      # a cache-save step on every run.
       - uses: astral-sh/setup-uv@v10
-        with:
-          enable-cache: true
 
       - run: uv sync --frozen
 
-      # The live site is the only record of when each home first appeared.
-      # A 404 is the first deployment, which correctly calls everything new.
+      # The live site is the only record of when each home first appeared, so
+      # this download has to say which kind of failure it hit. A 404 is the one
+      # tolerated failure: it means there is no previous deployment, and calling
+      # every home new is then correct. Anything else - 503, DNS, a truncated
+      # body - must fail the job rather than be mistaken for a first run, which
+      # would reset every first_seen_at permanently AND switch off the
+      # scrape-size guard below, on exactly the run where the network is
+      # already misbehaving. Better to retry the job than to corrupt history.
       - name: Fetch the previous deployment
         run: |
-          curl -fsSL --retry 3 \
+          status=$(curl -sSL --retry 3 -w '%{http_code}' \
             https://marcrulo.github.io/FindDatBolig/data/listings.json \
-            -o prev.json || echo "no previous deployment; starting fresh"
+            -o prev.json) || { echo "::error::curl failed (exit $?)"; exit 1; }
+
+          if [ "$status" = "404" ]; then
+            # curl still wrote the error body, and it is not a listings file.
+            rm -f prev.json
+            echo "no previous deployment (404); starting fresh"
+          elif [ "$status" != "200" ]; then
+            echo "::error::Pages gave HTTP $status for the previous listings."
+            echo "Refusing to treat that as a first run. Re-run this job."
+            exit 1
+          fi
 
       - name: Scrape Boligsiden
         run: uv run fdb ingest --seed-from prev.json
