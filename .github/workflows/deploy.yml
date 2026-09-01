@@ -37,7 +37,9 @@ jobs:
       # No Actions cache here on purpose: it evicts after 7 days and this job
       # runs weekly, so it would miss almost every time while still paying for
       # a cache-save step on every run.
-      - uses: astral-sh/setup-uv@v10
+      # Pinned to an exact patch, not `@v10`: setup-uv stopped publishing
+      # moving major tags after v7, so `@v10` does not resolve at all.
+      - uses: astral-sh/setup-uv@v10.0.1
 
       - run: uv sync --frozen
 
