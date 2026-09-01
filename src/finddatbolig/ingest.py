@@ -168,13 +168,19 @@ def seed_history(conn: sqlite3.Connection, path: Path) -> int:
         return 0
     try:
         previous = json.loads(path.read_text(encoding="utf-8"))
-    except ValueError:
+    except (ValueError, OSError):
+        return 0
+
+    # An error page or a JSON object parses fine and is not a list of homes.
+    # Seeding nothing is the same answer as a missing file: every home is new.
+    # Iterating it instead would raise AttributeError halfway through the job.
+    if not isinstance(previous, list):
         return 0
 
     rows = [
         (l["case_id"], l["first_seen_at"])
         for l in previous
-        if l.get("case_id") and l.get("first_seen_at")
+        if isinstance(l, dict) and l.get("case_id") and l.get("first_seen_at")
     ]
     conn.executemany(
         "INSERT OR IGNORE INTO listings (case_id, first_seen_at) VALUES (?, ?)",

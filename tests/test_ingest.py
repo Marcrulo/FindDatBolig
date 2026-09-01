@@ -3,6 +3,8 @@
 import json
 from datetime import UTC, datetime
 
+import pytest
+
 from finddatbolig.ingest import flatten, seed_history, upsert
 
 
@@ -84,4 +86,18 @@ def test_seeding_a_missing_file_is_a_no_op(conn, tmp_path):
 def test_a_seed_with_no_dates_in_it_is_ignored(conn, tmp_path):
     previous = tmp_path / "prev.json"
     previous.write_text(json.dumps([{"case_id": "x", "first_seen_at": None}]))
+    assert seed_history(conn, previous) == 0
+
+
+@pytest.mark.parametrize(
+    "body",
+    ['{"message": "no such object"}', '"<html>503</html>"', "42", "null"],
+)
+def test_a_seed_that_is_not_a_list_of_homes_is_ignored(conn, tmp_path, body):
+    """The seed file is downloaded from the live site, so it can turn out to
+    be an error page or an error object that still parses as JSON. That is a
+    first run as far as seeding goes - not an AttributeError halfway through
+    the job, with some homes seeded and the rest not."""
+    previous = tmp_path / "prev.json"
+    previous.write_text(body)
     assert seed_history(conn, previous) == 0
