@@ -1,25 +1,29 @@
 # FindDatBolig
 
-A local, private map of houses for sale around Copenhagen, with the transit
-network drawn on top of it. Nothing is hosted, nothing is shared: a scraper
-fills a SQLite file on your machine and a small web app reads from it.
+A map of houses for sale around Copenhagen, with the transit network drawn on
+top of it. It is a static site: a scraper fills a SQLite file, a build step
+turns that into a directory of JSON, and the browser does the rest.
+
+**[marcrulo.github.io/FindDatBolig](https://marcrulo.github.io/FindDatBolig/)** —
+rebuilt every Monday by a GitHub Action.
 
 ## Running it
 
 ```bash
 uv sync
 
-uv run fdb geo        # build the map layers (a few minutes, run once)
 uv run fdb ingest     # scrape listings from Boligsiden (a few minutes)
+uv run fdb build      # assemble site/
 uv run fdb serve      # then open http://127.0.0.1:8000
 ```
 
-`fdb geo` only needs re-running when the network itself changes. `fdb ingest`
-is the one to re-run for fresh listings; it upserts, so it is safe to run as
-often as you like.
+`fdb ingest` upserts, so it is safe to run as often as you like.
 
-If the motorway layer fails, Overpass is rate-limiting you — everything else
-will have built anyway, and re-running later picks up just the missing piece.
+The transit layers in `assets/` are committed, because rebuilding them needs a
+51 MB GTFS download and an Overpass query that throttles by IP — neither of
+which belongs on a weekly cron. `uv run fdb geo` rebuilds them when the network
+itself changes, which is close to never. If the motorway layer fails, Overpass
+is rate-limiting you; everything else will have built anyway, and
 `fdb geo --skip-motorways` avoids Overpass entirely.
 
 `uv run fdb status` says what is currently in the database.
@@ -48,9 +52,9 @@ to the road itself, not to a junction, so it tracks noise rather than access.
 ## Working through the results
 
 Every filter you have set appears as a chip over the map, and clicking one
-removes it. When nothing matches, the app asks the server what the result
-would be without each filter in turn and offers you the one that helps most,
-rather than leaving you to guess which of a dozen controls is to blame.
+removes it. When nothing matches, the app tries the search again without each
+filter in turn and offers you the one that helps most, rather than leaving you
+to guess which of a dozen controls is to blame.
 
 Keyboard: `j` and `k` walk through the results in their current sort order,
 `/` jumps to the search box, `Escape` closes the panel.
@@ -87,7 +91,7 @@ their own pane underneath the railways so that whichever layer was switched on
 last does not decide what you can see. The O2, O3 and O4 ring roads ride along
 with them on the same toggle, a size down and a shade deeper, because that is
 what they are — the next grade of road, not a different kind of thing. They are
-built as their own layer (`data/geo/ring.geojson`) rather than added to the
+built as their own layer (`assets/geo/ring.geojson`) rather than added to the
 motorways, because `dist_motorway_m` is measured off the motorway file and a
 ring road through Herlev is not a motorway.
 
@@ -111,6 +115,8 @@ nearest-first.
   behind Google Maps in Denmark. One 51 MB zip, no key, no rate limit, and
   authoritative about which stations exist. The feed carries no line colours,
   so those are hard-coded from the official DSB, Metro and Letbane palettes.
+  Downloaded by `fdb geo` and never in CI; the built layers are committed
+  instead.
 - **Motorways**: OpenStreetMap via Overpass (ODbL). This is the one fragile
   call — Overpass throttles by IP — so responses are cached to disk and a
   failure here leaves the transit layers intact.
@@ -123,10 +129,11 @@ nearest-first.
 | `src/finddatbolig/gtfs.py` | Transit layers and stations, from the GTFS feed |
 | `src/finddatbolig/geo.py` | The motorway layer, from OpenStreetMap |
 | `src/finddatbolig/distances.py` | Transit proximity, precomputed at ingest time |
-| `src/finddatbolig/buses.py` | The "which buses pass near here" lookup |
-| `src/finddatbolig/web.py` | Filter API and static file serving |
-| `src/finddatbolig/static/` | The front end |
-| `data/` | SQLite file and GeoJSON layers, git-ignored |
+| `src/finddatbolig/build.py` | Assembles `site/` — every payload as a static file |
+| `src/finddatbolig/static/` | The front end, which is the whole application |
+| `assets/` | Transit layers and stations, committed because they never change |
+| `data/` | SQLite file, git-ignored |
+| `site/` | The built site, git-ignored |
 
 ## Tests
 
@@ -144,5 +151,10 @@ of `pytest` and are skipped if node is missing.
 
 ## A note on use
 
-This is a personal, non-commercial tool. It reads public listing pages at a
-polite rate and links back to each agent rather than republishing anything.
+This is a personal, non-commercial tool. It reads a public API at a polite
+rate and links back to each agent rather than republishing anything: the site
+carries prices and addresses because that is what a map of houses for sale is,
+and every home links to the agent's own page for the rest.
+
+The published site is public — GitHub Pages has no access control below an
+Enterprise plan — but unlisted.
