@@ -7,6 +7,12 @@ turns that into a directory of JSON, and the browser does the rest.
 **[marcrulo.github.io/FindDatBolig](https://marcrulo.github.io/FindDatBolig/)** —
 rebuilt every Monday by a GitHub Action.
 
+GitHub disables a scheduled workflow in a *public* repository after 60 days
+with no repository activity. This one commits nothing by design — the build is
+uploaded straight to Pages — so its own runs do not reset that clock. The
+repository is private, where the rule does not apply; if it is ever made
+public, a push to `master` starts the 60 days again.
+
 ## Running it
 
 ```bash
