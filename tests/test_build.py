@@ -72,6 +72,17 @@ def test_the_build_writes_the_front_end_beside_the_data(filled, tmp_path):
     assert (tmp_path / "data/stations.json").exists()
 
 
+def test_the_station_count_reports_what_was_written(filled, tmp_path):
+    """`fdb build` prints this count, and it is the operator's only signal
+    from a CI run. It used to count the unclipped list and print 193 having
+    written 191 - stations outside the map rectangle are never written."""
+    counts = build.run(filled, tmp_path)
+    written = json.loads((tmp_path / "data/stations.json").read_text())
+
+    assert written, "no stations written at all; the rest proves nothing"
+    assert counts["stations"] == len(written)
+
+
 def test_a_build_that_quietly_dropped_a_layer_fails(filled, tmp_path):
     """A missing layer is invisible on the map - the toggle is just dead.
     This reads the committed assets/, which is what CI will read too."""

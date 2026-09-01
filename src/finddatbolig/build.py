@@ -170,8 +170,11 @@ def run(
         if STATIONS_PATH.exists()
         else []
     )
-    _write(out / "data/stations.json",
-           [s for s in stations if clip.contains(s["lat"], s["lon"])])
+    # Only the in-view stations are written, so only those are counted: a CI
+    # log saying 193 having written 191 is the operator's one signal from the
+    # run, and it should be true.
+    stations_in_view = [s for s in stations if clip.contains(s["lat"], s["lon"])]
+    _write(out / "data/stations.json", stations_in_view)
 
     # Clipping 1,900 motorway segments used to happen per request behind an
     # lru_cache. It happens once here instead.
@@ -186,4 +189,8 @@ def run(
         _write(out / f"data/geo/{layer}.geojson", collection)
         written[layer] = len(collection["features"])
 
-    return {"listings": len(homes), "stations": len(stations), "layers": written}
+    return {
+        "listings": len(homes),
+        "stations": len(stations_in_view),
+        "layers": written,
+    }
