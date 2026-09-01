@@ -10,27 +10,40 @@ import path from "path";
 
 const APP = path.join(process.cwd(), "src/finddatbolig/static/app.js");
 
+/* Every element remembers what was written to it and answers to its own id.
+ * Anything else you do to it returns something you can keep doing it to, so a
+ * chain of Leaflet-ish calls never throws. Storing writes is what lets a test
+ * put a value in one control and read the HTML the app built from it. */
 function stubElement() {
-  return new Proxy({}, {
-    get: (_, k) => {
+  const store = {
+    value: "", textContent: "", innerHTML: "", tagName: "",
+    hidden: false, type: "text", checked: false,
+  };
+  return new Proxy(store, {
+    get: (t, k) => {
       if (k === "classList") return { add() {}, remove() {}, toggle() {} };
       if (k === "options") return [];
       if (k === "dataset" || k === "style") return {};
-      if (["value", "textContent", "innerHTML", "tagName"].includes(k)) return "";
-      if (k === "hidden") return false;
+      if (Object.hasOwn(t, k)) return t[k];
       return () => stubElement();
     },
-    set: () => true,
+    set: (t, k, v) => { t[k] = v; return true; },
   });
 }
 
+let registry = {};
+
+/* The element the app sees for `id`, so a test can drive one control and read
+   what the app wrote into another. */
+export const dom = (id) => (registry[id] ||= stubElement());
+
 export function loadApp(exportNames) {
-  const el = stubElement();
+  registry = {};
   globalThis.document = {
-    getElementById: () => el,
-    querySelector: () => el,
+    getElementById: (id) => dom(id),
+    querySelector: () => stubElement(),
     querySelectorAll: () => ({ forEach() {} }),
-    createElement: () => el,
+    createElement: () => stubElement(),
     addEventListener() {},
     body: { classList: { add() {}, remove() {}, toggle() {} } },
   };

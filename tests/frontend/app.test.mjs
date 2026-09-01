@@ -1,9 +1,9 @@
 import assert from "assert";
-import { loadApp } from "./harness.mjs";
+import { loadApp, dom } from "./harness.mjs";
 
 const app = loadApp(["range", "walk", "metres", "kr", "num", "digitsOnly", "grouped",
                      "proximityRows", "energyLabel", "googleMapsUrl", "energyStep",
-                     "FILTER_LABELS"]);
+                     "FILTER_LABELS", "esc", "renderActiveFilters"]);
 
 const tests = {
   "a range reads differently with one end missing"() {
@@ -95,6 +95,60 @@ const tests = {
     assert.strictEqual(
       app.googleMapsUrl({ lat: 55.6761, lon: 12.5683, address: "Rådhuspladsen 1" }),
       "https://www.google.com/maps/search/?api=1&query=55.6761,12.5683");
+  },
+
+  /* This was a real hole, not a hypothetical one. The filter bar printed the
+     search term straight into innerHTML, so ?q=<img src=x onerror=...> ran.
+     It cost nothing on 127.0.0.1; on marcrulo.github.io every Pages project
+     on the account shares one origin, so a crafted link reached the DOM and
+     localStorage of every other page hosted there. */
+  "a crafted ?q= cannot put live markup in the filter bar"() {
+    /* Render the same bar twice and compare the tags. The payload is allowed
+       to appear as text - it is the reader's own search term, shown back to
+       them - but it must not contribute a single tag. Grepping for "onerror="
+       would not do: that substring survives escaping, harmlessly, as text. */
+    const render = (q) => {
+      dom("q").value = q;
+      try { app.renderActiveFilters(); } finally { dom("q").value = ""; }
+      const html = String(dom("active-filters").innerHTML);
+      return { html, tags: html.match(/<[^>]*>/g) || [] };
+    };
+
+    const payload = `<img src=x onerror=alert(document.domain)>`;
+    const benign = render("roskilde");
+    const hostile = render(payload);
+
+    // It has to have rendered at all, or the rest of this proves nothing.
+    assert.ok(benign.html.includes("Search"),
+      `the filter bar never rendered: ${benign.html}`);
+    assert.deepStrictEqual(hostile.tags, benign.tags,
+      `the search term put markup in the bar: ${hostile.html}`);
+    assert.ok(!hostile.html.includes(payload),
+      `the raw payload reached innerHTML: ${hostile.html}`);
+    // Escaped, not silently dropped - the reader still sees what they searched.
+    assert.ok(hostile.html.includes("&lt;img"),
+      `the search term was dropped rather than escaped: ${hostile.html}`);
+  },
+
+  "escaping closes the attribute quotes too, not just the angle brackets"() {
+    // href="${...}" and src="${...}" carry scraped strings; a bare quote in
+    // one of them would end the attribute and start a new one.
+    assert.strictEqual(app.esc(`" onmouseover="x`), "&quot; onmouseover=&quot;x");
+    assert.strictEqual(app.esc("' onfocus='x"), "&#39; onfocus=&#39;x");
+    assert.strictEqual(app.esc("<b>&</b>"), "&lt;b&gt;&amp;&lt;/b&gt;");
+    // Nothing to escape must come back untouched, ampersand rule included.
+    assert.strictEqual(app.esc("Rådhuspladsen 1"), "Rådhuspladsen 1");
+    // A missing value is an empty string, never the word "null".
+    assert.strictEqual(app.esc(null), "");
+    assert.strictEqual(app.esc(undefined), "");
+  },
+
+  "an energy label that is not on the scale is escaped, not passed through"() {
+    // energyLabel returns markup, so it is the one place that must escape its
+    // own fallback: off-scale labels come back as the raw scraped string.
+    const out = app.energyLabel("<img src=x onerror=alert(1)>");
+    assert.ok(!/<img/i.test(out), `raw markup out of energyLabel: ${out}`);
+    assert.ok(out.includes("&lt;img"), `label was dropped instead: ${out}`);
   },
 };
 

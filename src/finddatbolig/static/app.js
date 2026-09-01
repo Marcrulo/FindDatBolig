@@ -15,6 +15,14 @@ const metres = m => m == null ? "—" : m >= 1000 ? (m / 1000).toFixed(1) + " km
 // 80 metres a minute is the usual planning figure for walking.
 const walk = m => m == null ? "" : Math.max(1, Math.round(m / 80)) + " min walk";
 
+/* Anything that came from a URL or from Boligsiden goes through here before it
+   is interpolated into innerHTML. On 127.0.0.1 this did not matter; on a shared
+   github.io origin a crafted ?q= would run script against every other page the
+   owner hosts there - one account's Pages projects are all one origin. Markup
+   this file writes itself is not escaped; values that arrived from outside are. */
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
 
 // Boligsiden's own type names, in English and short enough for a chip.
 const TYPE_NAMES = {
@@ -461,7 +469,7 @@ function renderActiveFilters() {
   bar.hidden = false;
   bar.innerHTML = active.map(f =>
     `<button class="active-chip" data-keys="${f.keys.join(",")}" title="Remove this filter">
-       <span class="k">${f.label}</span> ${f.text} <span class="x">&times;</span>
+       <span class="k">${f.label}</span> ${esc(f.text)} <span class="x">&times;</span>
      </button>`
   ).join("") + `<button class="active-chip clear-all">Clear all</button>`;
 
@@ -517,9 +525,9 @@ function focusListing(listing) {
 
 function popupHtml(l) {
   return `<div class="popup">
-    ${l.image_url ? `<img src="${l.image_url}" alt="">` : ""}
+    ${l.image_url ? `<img src="${esc(l.image_url)}" alt="">` : ""}
     <div class="p">${kr(l.price)}</div>
-    <div class="a">${l.address || ""}, ${l.zip_code || ""} ${l.city || ""}</div>
+    <div class="a">${esc(l.address || "")}, ${esc(l.zip_code || "")} ${esc(l.city || "")}</div>
     <div class="a">${num(l.housing_area)} m² &middot; ${num(l.rooms)} rooms &middot; ${num(l.price_per_area)} kr/m²</div>
   </div>`;
 }
@@ -634,7 +642,7 @@ async function loadStations() {
         iconSize: [9, 9],
       }),
       title: s.name,
-    }).bindTooltip(`${s.name} (${s.system.replace("_", "-")})`).addTo(stationLayer);
+    }).bindTooltip(`${esc(s.name)} (${esc(s.system).replace("_", "-")})`).addTo(stationLayer);
   }
 }
 
@@ -668,15 +676,15 @@ async function loadHousingAreas() {
     onEachFeature: (f, layer) => {
       const p = f.properties;
       layer.bindPopup(`<div class="popup">
-        <div class="area-tag" style="background:${AREA_STYLE[p.category]}">${p.category_label}</div>
-        <div class="p" style="font-size:17px">${p.name}</div>
-        <div class="a">${p.municipality} &middot; ${num(p.residents)} residents</div>
-        <div class="a">${p.category_danish}, official list of 1 Dec 2025</div>
+        <div class="area-tag" style="background:${AREA_STYLE[p.category]}">${esc(p.category_label)}</div>
+        <div class="p" style="font-size:17px">${esc(p.name)}</div>
+        <div class="a">${esc(p.municipality)} &middot; ${num(p.residents)} residents</div>
+        <div class="a">${esc(p.category_danish)}, official list of 1 Dec 2025</div>
         <div class="a">${p.precision === "area"
           ? (p.shape === "boundary"
               ? "Outline from OpenStreetMap. Approximate - the ministry publishes no boundaries."
               : "Location from OpenStreetMap. Extent not mapped.")
-          : `Approximate location, taken from &ldquo;${p.matched}&rdquo; &mdash; a feature named after the estate, not the estate itself.`}</div>
+          : `Approximate location, taken from &ldquo;${esc(p.matched)}&rdquo; &mdash; a feature named after the estate, not the estate itself.`}</div>
       </div>`);
     },
   }).addTo(areaLayer);
@@ -785,7 +793,7 @@ async function showBusesNear(lat, lon) {
     return;
   }
   box.innerHTML = geo.features.map(f =>
-    `<div class="bus-row"><span class="bus-badge">${f.properties.ref}</span>
+    `<div class="bus-row"><span class="bus-badge">${esc(f.properties.ref)}</span>
      <span>${metres(f.properties.distance_m)}</span></div>`
   ).join("");
 }
@@ -828,7 +836,7 @@ function proximityRows(l) {
 
   return rows.map(r => `<div class="prox-row">
     <span class="badge" style="background:${r.colour}">${r.badge}</span>
-    <span>${r.name || "—"}</span>
+    <span>${esc(r.name || "—")}</span>
     <span class="walk">${metres(r.dist)} &middot; ${walk(r.dist)}</span>
   </div>`).join("");
 }
@@ -853,9 +861,11 @@ const energyStep = label => (label && label[0] === "A" ? "A" : label);
 function energyLabel(label) {
   const step = energyStep(label);
   const colour = ENERGY_COLOURS[step];
-  if (!colour) return label || "—";
+  // Off the scale, so there is no chip to draw: what comes back is the raw
+  // scraped label, and every caller puts it straight into innerHTML.
+  if (!colour) return esc(label || "—");
   const ink = ENERGY_ON_LIGHT.has(step) ? "#16202e" : "#fff";
-  return `<span class="energy" style="background:${colour};color:${ink}">${step}</span>`;
+  return `<span class="energy" style="background:${colour};color:${ink}">${esc(step)}</span>`;
 }
 
 // A pin dropped on the exact coordinates, not a search for the street name.
@@ -869,11 +879,11 @@ function showDetail(caseId) {
   detail.hidden = false;
   detail.innerHTML = `
     <button class="detail-close" id="detail-close">Close</button>
-    ${l.image_url ? `<img class="detail-img" src="${l.image_url}" alt="">` : ""}
+    ${l.image_url ? `<img class="detail-img" src="${esc(l.image_url)}" alt="">` : ""}
     <div class="detail-body">
       <p class="detail-price">${kr(l.price)}</p>
-      <p class="detail-addr">${l.address || ""}, ${l.zip_code || ""} ${l.city || ""}
-        &middot; ${TYPE_NAMES[l.address_type] || l.address_type || ""}</p>
+      <p class="detail-addr">${esc(l.address || "")}, ${esc(l.zip_code || "")} ${esc(l.city || "")}
+        &middot; ${esc(TYPE_NAMES[l.address_type] || l.address_type || "")}</p>
       <div class="detail-nav">
         <button id="detail-prev" title="Previous result (k)">&#8249; Prev</button>
         <span class="muted" id="detail-pos"></span>
@@ -887,23 +897,23 @@ function showDetail(caseId) {
         <div><dt>Basement</dt><dd>${num(l.basement_area)} m²</dd></div>
         <div><dt>Rooms</dt><dd>${num(l.rooms)}</dd></div>
         <div><dt>Floors</dt><dd>${num(l.floors)}</dd></div>
-        <div><dt>Built</dt><dd>${l.year_built || "—"}</dd></div>
+        <div><dt>Built</dt><dd>${esc(l.year_built || "—")}</dd></div>
         <div><dt>Energy</dt><dd>${energyLabel(l.energy_label)}</dd></div>
         <div><dt>Monthly expense</dt><dd>${num(l.monthly_expense)} kr</dd></div>
         <div><dt>Net mortgage</dt><dd>${num(l.net_mortgage)} kr</dd></div>
         <div><dt>Days listed</dt><dd>${num(l.days_on_market)}</dd></div>
-        <div><dt>Price change</dt><dd>${l.price_change_pct ? l.price_change_pct + " %" : "None"}</dd></div>
+        <div><dt>Price change</dt><dd>${esc(l.price_change_pct ? l.price_change_pct + " %" : "None")}</dd></div>
         <div><dt>Public valuation</dt><dd>${num(l.latest_valuation)} kr</dd></div>
-        <div><dt>Council tax</dt><dd>${l.council_tax_pct ?? "—"} %</dd></div>
+        <div><dt>Council tax</dt><dd>${esc(l.council_tax_pct ?? "—")} %</dd></div>
         <div><dt>To motorway</dt><dd>${metres(l.dist_motorway_m)}</dd></div>
       </dl>
 
       <h2 class="eyebrow">Nearest transit</h2>
       <div class="proximity">${proximityRows(l)}</div>
-      <p class="detail-desc">Listed by ${l.realtor || "—"}</p>
+      <p class="detail-desc">Listed by ${esc(l.realtor || "—")}</p>
       <div class="detail-links">
-        ${l.case_url ? `<a class="detail-link" href="${l.case_url}" target="_blank" rel="noopener">Open at the agent</a>` : ""}
-        ${l.lat != null ? `<a class="detail-link ghost-link" href="${googleMapsUrl(l)}"
+        ${l.case_url ? `<a class="detail-link" href="${esc(l.case_url)}" target="_blank" rel="noopener">Open at the agent</a>` : ""}
+        ${l.lat != null ? `<a class="detail-link ghost-link" href="${esc(googleMapsUrl(l))}"
              target="_blank" rel="noopener">Google Maps</a>` : ""}
       </div>
     </div>`;
@@ -977,9 +987,11 @@ function drawTable() {
              title="Sort by ${label}">${label}${arrow}</th>`;
   }).join("");
   const rows = state.listings.map(l =>
-    `<tr data-id="${l.case_id}">` +
+    `<tr data-id="${esc(l.case_id)}">` +
+    /* Every formatter in COLUMNS returns text and never markup - the energy
+       column uses energyStep, not energyLabel - so the whole cell is data. */
     COLUMNS.map(([key, , isNum, fmt]) =>
-      `<td class="${isNum ? "num" : ""}">${fmt ? fmt(l[key]) : (l[key] ?? "—")}</td>`
+      `<td class="${isNum ? "num" : ""}">${esc(fmt ? fmt(l[key]) : (l[key] ?? "—"))}</td>`
     ).join("") + "</tr>"
   ).join("");
   const view = document.getElementById("table-view");
@@ -1136,7 +1148,7 @@ function buildChips(containerId, items) {
     const b = document.createElement("button");
     b.className = "chip";
     b.setAttribute("aria-pressed", "false");
-    b.innerHTML = `${item.label}${item.count ? `<span class="n">${item.count}</span>` : ""}`;
+    b.innerHTML = `${esc(item.label)}${item.count ? `<span class="n">${esc(item.count)}</span>` : ""}`;
     b.onclick = () => {
       const on = b.getAttribute("aria-pressed") === "true";
       b.setAttribute("aria-pressed", String(!on));
