@@ -1083,6 +1083,12 @@ async function init() {
     e.target.checked ? stationLayer.addTo(map) : map.removeLayer(stationLayer);
   };
 
+  /* Below this width the table is gone and the filters are a sheet over the
+     map rather than a column beside it. Two controls have to know that, and
+     asking the same query in both keeps them from drifting apart from the
+     stylesheet - and from each other. */
+  const narrow = window.matchMedia("(max-width: 860px)");
+
   const mapBtn = document.getElementById("view-map");
   const tableBtn = document.getElementById("view-table");
   /* The table is a full-height panel, so the map's floating controls would
@@ -1098,6 +1104,10 @@ async function init() {
   };
   mapBtn.onclick = () => setTableView(false);
   tableBtn.onclick = () => setTableView(true);
+  /* Rotating a phone, or dragging a window narrow, takes both of those
+     buttons off the screen. Leaving the table up would leave nothing to
+     press, so the map comes back with them. */
+  narrow.addEventListener("change", e => { if (e.matches) setTableView(false); });
 
   document.addEventListener("keydown", e => {
     // Never steal a key from someone typing in a filter box.
@@ -1118,8 +1128,9 @@ async function init() {
     }
   });
 
+  const filters = document.getElementById("filters");
   document.getElementById("filters-toggle").onclick = () =>
-    document.getElementById("filters").classList.toggle("open");
+    filters.classList.toggle("open");
 
   const collapse = document.getElementById("collapse");
   const reopen = document.getElementById("reopen");
@@ -1131,10 +1142,21 @@ async function init() {
     // Leaflet sizes its canvas to the container, which just changed width.
     setTimeout(() => map.invalidateSize(), 220);
   };
-  collapse.onclick = () => setCollapsed(true);
+  /* The same button closes the filters on both layouts, but they close
+     differently: a sheet slides away, while a column collapses its grid track
+     and hands its space to the map. Collapsing the track on a narrow screen
+     would also reveal the "Filters" button that belongs to that layout, on
+     top of the one the narrow layout already has. */
+  collapse.onclick = () =>
+    narrow.matches ? filters.classList.remove("open") : setCollapsed(true);
   reopen.onclick = () => setCollapsed(false);
   try {
-    if (localStorage.getItem("filtersCollapsed")) setCollapsed(true);
+    /* Collapsing is the wide layout's idea - it hands a grid track back to
+       the map, and leaves "reopen" as the way in. The narrow layout has no
+       track to hand over and no reopen button, and its sheet already starts
+       closed, so restoring the collapse there would hide the filters for
+       good. */
+    if (!narrow.matches && localStorage.getItem("filtersCollapsed")) setCollapsed(true);
   } catch {}
 
   await Promise.all([loadSystems(), loadStations(), loadHousingAreas()]);

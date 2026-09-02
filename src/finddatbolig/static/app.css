@@ -538,11 +538,60 @@ tbody tr:hover { background: var(--panel-2); }
 
 .only-narrow { display: none; }
 
+/* ---------- the narrow layout ----------
+
+   One column, and no room to put anything beside anything else. So the two
+   panels that sit at the edges of the wide layout - the filters and a house -
+   each take the whole screen in turn, and the table, which is a wide thing by
+   nature, is not offered at all.
+
+   app.js asks for this same width, because two of these controls have to
+   behave differently down here, not just look different. */
+
 @media (max-width: 860px) {
   .only-narrow { display: inline-block; }
   body { grid-template-columns: 1fr; }
-  #filters { position: fixed; z-index: 900; width: 88vw; transform: translateX(-100%); transition: transform .2s; }
+
+  /* dvh, not vh: mobile browsers count their own collapsing toolbars into vh,
+     which leaves the bottom of a full-height panel under the address bar. */
+  #filters {
+    position: fixed;
+    z-index: 900;
+    width: 100%;
+    height: 100dvh;
+    transform: translateX(-100%);
+    transition: transform .2s;
+  }
   #filters.open { transform: none; }
+
+  /* Same button, same label, different promise: "<" reads as sliding a column
+     out of the way, which is what it does beside the map. Over the map it is
+     closing what is in front of you, and "x" is how that reads. */
+  .collapse { font-size: 0; width: 30px; height: 30px; }
+  .collapse::after { content: "\00d7"; font-size: 21px; line-height: 1; }
+
+  /* The wide layout's way back into the filters. Down here the "Filters"
+     button in the view toggle is already that, and two would be one too many. */
+  #reopen { display: none; }
+
+  /* Nowhere to put a table this narrow, so it is not offered - and with only
+     one view left, a button to switch between views has nothing to say. */
+  #view-map,
+  #view-table { display: none; }
+
+  /* A house takes the screen instead of a panel at the side of it, and sits
+     above the filter sheet, since it is opened from the map underneath. */
+  #detail {
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    border-left: none;
+    z-index: 950;
+  }
+
+  /* The panel scrolls, and this button lives inside it: keeping it absolute
+     would scroll the way out off the top of a long listing. */
+  .detail-close { position: fixed; }
 }
 
 /* ---------- active filter summary ---------- */

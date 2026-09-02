@@ -16,10 +16,26 @@ import fs from "fs";
 
 const appended = [];
 
+/* Classes are remembered rather than discarded: which classes an element ends
+   up carrying is the whole answer to "did the narrow-screen branch run?". */
+function classList() {
+  const on = new Set();
+  return {
+    add: (c) => on.add(c),
+    remove: (c) => on.delete(c),
+    toggle: (c, force) => {
+      const next = force === undefined ? !on.has(c) : force;
+      next ? on.add(c) : on.delete(c);
+      return next;
+    },
+    contains: (c) => on.has(c),
+  };
+}
+
 function node(tag = "div") {
   return {
     tagName: tag.toUpperCase(), style: { setProperty() {} }, dataset: {},
-    options: [], classList: { add() {}, remove() {}, toggle() {} },
+    options: [], classList: classList(),
     appendChild(c) { appended.push(c); return c; },
     addEventListener() {}, setAttribute() {}, getAttribute: () => "false",
     querySelectorAll: () => [], querySelector: () => node(),
@@ -30,14 +46,21 @@ function node(tag = "div") {
 }
 
 const registry = {};
+const body = node("body");
 globalThis.document = {
   getElementById: (id) => (registry[id] ||= node()),
   querySelector: () => node(),
   querySelectorAll: () => [],
   createElement: (t) => node(t),
   addEventListener() {},
-  body: { classList: { add() {}, remove() {}, toggle() {} } },
+  body,
 };
+
+/* One media query object the app holds on to and the test can flip, plus the
+   listeners it registered, so a test can say "the window just got narrow". */
+const media = { matches: false, addEventListener(_type, fn) { media.fired.push(fn); },
+                removeEventListener() {}, fired: [] };
+globalThis.matchMedia = () => media;
 globalThis.window = globalThis;
 globalThis.location = { search: "" };
 globalThis.history = { replaceState() {} };
@@ -122,6 +145,41 @@ const checks = {
       assert.ok(asked.includes(`data/geo/${layer}.geojson`), `never fetched ${layer}`);
     }
   },
+
+  /* Below 860px the table's own buttons are gone, so a window that becomes
+     narrow while the table is open would leave you inside it with nothing to
+     press. */
+  "a window turning narrow puts the table away"() {
+    registry["view-table"].onclick();
+    assert.strictEqual(registry["table-view"].hidden, false,
+      "the table never opened, so this proves nothing about closing it");
+
+    assert.ok(media.fired.length, "nothing is watching for the window to get narrow");
+    media.matches = true;
+    media.fired.forEach((fn) => fn({ matches: true }));
+
+    assert.strictEqual(registry["table-view"].hidden, true,
+      "went narrow with the table open and stayed in the table");
+    media.matches = false;
+  },
+
+  /* On a narrow screen the filters are a sheet over the map, so its close
+     button has to slide the sheet away - not engage the desktop collapse,
+     which hides the column and reveals a "Filters" button of its own. */
+  "the close button dismisses the filter sheet on a narrow screen"() {
+    registry["filters-toggle"].onclick();
+    assert.ok(registry.filters.classList.contains("open"),
+      "the sheet never opened, so this proves nothing about closing it");
+
+    media.matches = true;
+    registry.collapse.onclick();
+
+    assert.ok(!registry.filters.classList.contains("open"),
+      "the close button left the filter sheet open");
+    assert.ok(!body.classList.contains("filters-collapsed"),
+      "closing the sheet collapsed the desktop column instead");
+    media.matches = false;
+  },
 };
 
 for (const [name, fn] of Object.entries(checks)) report(name, fn);
@@ -144,6 +202,27 @@ report("a missing homes file does not claim the database is empty", () => {
     `blamed the database for a failed download: ${JSON.stringify(status)}`);
   assert.match(status, /could not load/i,
     `said nothing about the failed download; status was ${JSON.stringify(status)}`);
+});
+
+/* Third run: a narrow screen, opened by someone who collapsed the filters on
+   a wide one. Collapsing hides the column outright and leaves the "reopen"
+   button to bring it back - a button the narrow layout does not show, because
+   its own "Filters" toggle does that job. Restoring the collapse here would
+   hide the filters with nothing left that can reach them. */
+for (const key of Object.keys(registry)) delete registry[key];
+appended.length = 0;
+media.matches = true;
+globalThis.fetch = stubFetch(null);
+globalThis.localStorage = { getItem: () => "1", setItem() {} };
+
+let narrowThrew = null;
+try { await run(); } catch (e) { narrowThrew = e; }
+
+report("a narrow screen does not restore the wide layout's collapsed column", () => {
+  assert.strictEqual(narrowThrew, null,
+    `init() threw: ${narrowThrew && narrowThrew.message}`);
+  assert.ok(!body.classList.contains("filters-collapsed"),
+    "collapsed the filters away on a phone, where nothing can bring them back");
 });
 
 process.exit(failed ? 1 : 0);
