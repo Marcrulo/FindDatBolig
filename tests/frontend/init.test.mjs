@@ -33,11 +33,19 @@ function classList() {
 }
 
 function node(tag = "div") {
+  /* Attributes are kept for the same reason as classes: aria-expanded is a
+     real part of what a toggle does, not decoration on top of it. */
+  const attrs = {};
   return {
     tagName: tag.toUpperCase(), style: { setProperty() {} }, dataset: {},
-    options: [], classList: classList(),
+    options: [], classList: classList(), attrs,
     appendChild(c) { appended.push(c); return c; },
-    addEventListener() {}, setAttribute() {}, getAttribute: () => "false",
+    addEventListener() {},
+    /* No children are tracked, so this answers the only question the app
+       asks of it: is the thing that was clicked this element itself? */
+    contains(other) { return other === this; },
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute: (k) => (k in attrs ? attrs[k] : "false"),
     querySelectorAll: () => [], querySelector: () => node(),
     insertAdjacentHTML() {}, focus() {}, add() {},
     value: "", textContent: "", innerHTML: "", hidden: false,
@@ -47,14 +55,18 @@ function node(tag = "div") {
 
 const registry = {};
 const body = node("body");
+/* Listeners the app puts on the document, kept so a test can say "someone
+   clicked over there" - which is how the layer popover is meant to close. */
+const docListeners = {};
 globalThis.document = {
   getElementById: (id) => (registry[id] ||= node()),
   querySelector: () => node(),
   querySelectorAll: () => [],
   createElement: (t) => node(t),
-  addEventListener() {},
+  addEventListener(type, fn) { (docListeners[type] ||= []).push(fn); },
   body,
 };
+const clickOn = (target) => (docListeners.click || []).forEach((fn) => fn({ target }));
 
 /* One media query object the app holds on to and the test can flip, plus the
    listeners it registered, so a test can say "the window just got narrow". */
@@ -161,6 +173,67 @@ const checks = {
     assert.strictEqual(registry["table-view"].hidden, true,
       "went narrow with the table open and stayed in the table");
     media.matches = false;
+  },
+
+  /* Narrow, the layer panel is too wide to sit over the map next to anything
+     else, so it hides behind a button and the filter chips get the width
+     back. The button has to say which state it is in. */
+  "the lines button opens and closes the layer panel"() {
+    const layers = registry.layers;
+    const toggle = registry["layers-toggle"];
+
+    assert.ok(!layers.classList.contains("open"), "the layer panel starts open");
+
+    toggle.onclick();
+    assert.ok(layers.classList.contains("open"), "pressing Lines opened nothing");
+    assert.strictEqual(toggle.attrs["aria-expanded"], "true",
+      "the panel opened but the button still reads collapsed");
+
+    toggle.onclick();
+    assert.ok(!layers.classList.contains("open"), "pressing Lines again left it open");
+    assert.strictEqual(toggle.attrs["aria-expanded"], "false",
+      "the panel closed but the button still reads expanded");
+  },
+
+  /* It covers the top of the map, so the map is what you are trying to get
+     back to. Tapping it should be the way out, not a hunt for the button. */
+  "clicking the map closes the layer panel"() {
+    const toggle = registry["layers-toggle"];
+    toggle.onclick();
+    assert.ok(registry.layers.classList.contains("open"),
+      "the panel never opened, so this proves nothing about closing it");
+
+    clickOn(node());
+
+    assert.ok(!registry.layers.classList.contains("open"),
+      "clicking away from the panel left it open");
+    assert.strictEqual(toggle.attrs["aria-expanded"], "false",
+      "the panel closed but the button still reads expanded");
+  },
+
+  /* Ticking "Station markers" is a click too, and it must not dismiss the
+     panel out from under the person ticking it. */
+  "clicking inside the layer panel keeps it open"() {
+    registry["layers-toggle"].onclick();
+    clickOn(registry.layers);
+    assert.ok(registry.layers.classList.contains("open"),
+      "using a control inside the panel closed the panel");
+    registry["layers-toggle"].onclick();
+  },
+
+  /* The filter sheet covers the whole screen, the popover included. Leaving
+     it open underneath means closing the sheet uncovers a dropdown nobody
+     asked for. */
+  "opening the filters puts the layer panel away"() {
+    registry["layers-toggle"].onclick();
+    assert.ok(registry.layers.classList.contains("open"),
+      "the panel never opened, so this proves nothing about closing it");
+
+    registry["filters-toggle"].onclick();
+
+    assert.ok(!registry.layers.classList.contains("open"),
+      "the layer popover survived under the filter sheet");
+    registry.filters.classList.remove("open");
   },
 
   /* On a narrow screen the filters are a sheet over the map, so its close

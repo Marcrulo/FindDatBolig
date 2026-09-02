@@ -1128,9 +1128,36 @@ async function init() {
     }
   });
 
+  /* Wide, the layer panel is simply on screen and this button is not, so
+     nothing here ever runs. Narrow, the panel is too wide to share the top of
+     the map with the filter chips, so it waits behind the button instead. */
+  const layers = document.getElementById("layers");
+  const layersToggle = document.getElementById("layers-toggle");
+  const setLayersOpen = on => {
+    layers.classList.toggle("open", on);
+    document.body.classList.toggle("layers-open", on);
+    layersToggle.setAttribute("aria-expanded", String(on));
+  };
+  layersToggle.onclick = () => setLayersOpen(!layers.classList.contains("open"));
+
+  /* Open, it covers the top of the map - so the map is the thing you are
+     trying to get back to, and tapping it should be the way out. Clicks on
+     the panel's own controls and on the button that opened it are not
+     "somewhere else"; the button already toggles, and closing here too would
+     immediately reopen it. Wide, `.open` is never set and this does nothing. */
+  document.addEventListener("click", e => {
+    if (!layers.classList.contains("open")) return;
+    if (layers.contains(e.target) || layersToggle.contains(e.target)) return;
+    setLayersOpen(false);
+  });
+
   const filters = document.getElementById("filters");
-  document.getElementById("filters-toggle").onclick = () =>
+  document.getElementById("filters-toggle").onclick = () => {
     filters.classList.toggle("open");
+    /* The sheet covers the whole screen, popover included. Leaving it open
+       underneath means closing the sheet uncovers a dropdown nobody asked for. */
+    setLayersOpen(false);
+  };
 
   const collapse = document.getElementById("collapse");
   const reopen = document.getElementById("reopen");
