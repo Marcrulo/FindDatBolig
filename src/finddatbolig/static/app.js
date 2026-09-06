@@ -243,8 +243,22 @@ const TRANSIT_COLUMNS = [
   ["dist_regional_m", "regional_max"],
 ];
 
-const BOOLEAN_FILTERS = [["balcony", "has_balcony"], ["elevator", "has_elevator"],
-                         ["terrace", "has_terrace"]];
+/* URL key -> the columns that can answer it, any one of which will do.
+
+   `parking` is the reason for the plural: the question is whether there is
+   somewhere to put the car, and whether the building register happened to
+   record that somewhere as a garage or as a carport is not something a buyer
+   asked about. It reads the register rather than the sales text, where a
+   garage is as often "mulighed for garage" or the one next door.
+
+   It is also the only one of these with a control. The other three have
+   always been reachable from a link and nothing else, and still are. */
+const BOOLEAN_FILTERS = [
+  ["balcony", ["has_balcony"]],
+  ["elevator", ["has_elevator"]],
+  ["terrace", ["has_terrace"]],
+  ["parking", ["has_garage", "has_carport"]],
+];
 
 /* Every key the sort accepts. The table's clickable headers are derived from
    this below rather than listed again - two lists that have to agree is the
@@ -298,8 +312,10 @@ function matchesFilters(l, p) {
   const energy = p.getAll("energy").filter(v => v !== "");
   if (energy.length && !energy.includes(energyStep(l.energy_label))) return false;
 
-  for (const [key, column] of BOOLEAN_FILTERS) {
-    if (p.get(key) === "true" && l[column] !== 1) return false;
+  for (const [key, columns] of BOOLEAN_FILTERS) {
+    if (p.get(key) !== "true") continue;
+    // A column the register never answered is null, which is not a yes.
+    if (!columns.some(column => l[column] === 1)) return false;
   }
 
   /* The shortlist sends an empty value when nothing is starred. Falling
@@ -378,6 +394,13 @@ function params() {
   const step = document.getElementById("noise_max").value;
   const noise = step === "" ? 0 : NOISE_DB[+step];
   if (noise) p.set("noise_max", noise);
+
+  /* Guarded, because most of these are link-only: a key with no control is
+     not a bug here, it is a filter you can reach by URL and not by clicking. */
+  for (const [key] of BOOLEAN_FILTERS) {
+    const el = document.getElementById(key);
+    if (el && el.checked) p.set(key, "true");
+  }
 
   for (const [key, set] of Object.entries(chosen)) {
     for (const v of set) p.append(key, v);
@@ -652,6 +675,7 @@ const FILTER_LABELS = [
   { keys: ["noise_max"], label: "Noise", fmt: a => "≤ " + a + " dB" },
   { keys: ["types"], label: "Type", fmt: (...v) => v.map(t => TYPE_NAMES[t] || t).join(", ") },
   { keys: ["energy"], label: "Energy", fmt: (...v) => v.join(", ") },
+  { keys: ["parking"], label: "Garage / carport", fmt: () => "yes" },
   { keys: ["q"], label: "Address", fmt: v => `“${v}”` },
   { keys: ["kw"], label: "Keyword", fmt: (...v) => v.join(", ") },
 ];

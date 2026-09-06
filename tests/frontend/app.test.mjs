@@ -160,6 +160,17 @@ const tests = {
     }
   },
 
+  "ticking the parking box puts it in the URL and on the filter bar"() {
+    /* The boolean filters have always worked from a link; this is the first
+       with a control behind it, so the path from the checkbox to the query is
+       new and worth one test. */
+    dom("parking").checked = true;
+    try { app.renderActiveFilters(); } finally { dom("parking").checked = false; }
+    const html = String(dom("active-filters").innerHTML);
+    assert.ok(html.includes("Garage / carport"),
+      `the parking chip never rendered: ${html}`);
+  },
+
   "escaping closes the attribute quotes too, not just the angle brackets"() {
     // href="${...}" and src="${...}" carry scraped strings; a bare quote in
     // one of them would end the attribute and start a new one.

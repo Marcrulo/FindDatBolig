@@ -50,6 +50,11 @@ CREATE TABLE IF NOT EXISTS listings (
     has_balcony         INTEGER,
     has_elevator        INTEGER,
     has_terrace         INTEGER,
+    -- From the BBR building register that rides along with every scrape, not
+    -- from the sales text. NULL where the register listed no buildings at
+    -- all, which is not the same claim as "no garage".
+    has_garage          INTEGER,
+    has_carport         INTEGER,
     -- market
     days_on_market      INTEGER,
     status              TEXT,

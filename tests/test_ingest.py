@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from finddatbolig.ingest import flatten, seed_history, upsert
+from finddatbolig.ingest import backfill_buildings, flatten, seed_history, upsert
 
 
 def test_flatten_pulls_out_the_fields_we_filter_on(sample_case):
@@ -25,6 +25,55 @@ def test_flatten_survives_a_case_with_nothing_in_it():
     assert row["price"] is None
     # Booleans still have to be storable integers, not None.
     assert row["has_balcony"] == 0
+
+
+def _with_buildings(case, *names):
+    case.setdefault("address", {})["buildings"] = [
+        {"buildingName": n, "totalArea": 20} for n in names
+    ]
+    return case
+
+
+def test_a_garage_is_read_from_the_building_register(sample_case):
+    """Boligsiden ships the BBR buildings at each address, and a garage in a
+    register is a garage. The sales text is not evidence of one: four in five
+    homes with a registered garage never mention it, and the ones that do
+    include "mulighed for garage" and "ingen garage"."""
+    row = flatten(_with_buildings(sample_case, "Fritliggende enfamilieshus (parcelhus)", "Garage"))
+    assert row["has_garage"] == 1
+    assert row["has_carport"] == 0
+
+
+def test_a_carport_is_not_a_garage(sample_case):
+    # The distinction the description cannot make, which is half the point of
+    # reading the register instead.
+    row = flatten(_with_buildings(sample_case, "Carport"))
+    assert row["has_garage"] == 0
+    assert row["has_carport"] == 1
+
+
+def test_a_home_with_no_register_is_unknown_rather_than_bare(sample_case):
+    """444 of the listings have no buildings list - mostly flats and plots.
+    Storing 0 would state that they have no garage, which nobody checked. The
+    filter still passes over them; the database just does not claim it."""
+    sample_case.setdefault("address", {}).pop("buildings", None)
+    row = flatten(sample_case)
+    assert row["has_garage"] is None
+    assert row["has_carport"] is None
+
+
+def test_the_backfill_reads_the_scrape_already_on_disk(conn, sample_case):
+    """The register arrived with every scrape and was kept in `raw`. Filling
+    the columns in is a pass over what is already stored - no rescrape."""
+    row = flatten(_with_buildings(sample_case, "Garage"))
+    # Stored the way a database written before these columns existed would be.
+    row["has_garage"] = row["has_carport"] = None
+    upsert(conn, [row], "2026-09-06T00:00:00+00:00")
+
+    assert backfill_buildings(conn) == 1
+
+    got = conn.execute("SELECT has_garage, has_carport FROM listings").fetchone()
+    assert (got["has_garage"], got["has_carport"]) == (1, 0)
 
 
 def test_energy_label_is_normalised_to_upper_case(sample_case):

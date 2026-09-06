@@ -48,6 +48,7 @@ LIST_COLUMNS = [
     "price_per_area", "price_change_pct", "monthly_expense", "housing_area",
     "lot_area", "basement_area", "rooms", "floors", "year_built",
     "energy_label", "has_balcony", "has_elevator", "has_terrace",
+    "has_garage", "has_carport",
     "days_on_market", "image_url", "realtor",
     "case_url", "first_seen_at",
     "net_mortgage",

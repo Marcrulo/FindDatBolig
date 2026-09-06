@@ -43,6 +43,28 @@ def _first_image(case: dict) -> str | None:
     return urls[len(urls) // 2]
 
 
+# What the building register calls the two things people park in. BBR names
+# are a fixed vocabulary, so these are exact matches rather than a search:
+# "Fritliggende overdækning" is a canopy and not either of them.
+BBR_GARAGE = "Garage"
+BBR_CARPORT = "Carport"
+
+
+def _registered(case: dict, name: str) -> int | None:
+    """Whether the building register lists a `name` at this address.
+
+    None where there is no register to read - a fifth of the flats and most
+    of the bare plots. Storing 0 there would be a claim that somebody checked
+    and found nothing, and the difference matters: the register is the whole
+    reason to prefer this to reading the sales text, so it should not answer
+    where it has nothing to say.
+    """
+    buildings = _get(case, "address", "buildings")
+    if not buildings:
+        return None
+    return int(any((b.get("buildingName") or "") == name for b in buildings))
+
+
 def flatten(case: dict) -> dict:
     """Turn one Boligsiden case into a flat row matching the listings table."""
     addr = case.get("address") or {}
@@ -82,6 +104,8 @@ def flatten(case: dict) -> dict:
         "has_balcony": int(bool(case.get("hasBalcony"))),
         "has_elevator": int(bool(case.get("hasElevator"))),
         "has_terrace": int(bool(case.get("hasTerrace"))),
+        "has_garage": _registered(case, BBR_GARAGE),
+        "has_carport": _registered(case, BBR_CARPORT),
         "days_on_market": case.get("daysOnMarket") or _get(case, "daysListed", "days"),
         "status": case.get("status"),
         "council_tax_pct": _get(addr, "municipality", "councilTaxPercentage"),
@@ -125,6 +149,36 @@ UPSERT_COLUMNS = [
     c
     for c in flatten({}).keys()
 ]
+
+
+def backfill_buildings(conn: sqlite3.Connection) -> int:
+    """Fill in has_garage / has_carport from the scrape already in `raw`.
+
+    The register has arrived with every case since the first scrape and was
+    kept, unread, in `raw`. So there is nothing to fetch: a database written
+    before these columns existed can be brought up to date by re-reading what
+    it already stores. Returns how many rows were written.
+    """
+    updates = []
+    for case_id, raw in conn.execute(
+        "SELECT case_id, raw FROM listings WHERE raw IS NOT NULL"
+    ):
+        try:
+            case = json.loads(raw)
+        except ValueError:
+            continue
+        garage = _registered(case, BBR_GARAGE)
+        carport = _registered(case, BBR_CARPORT)
+        if garage is None and carport is None:
+            continue
+        updates.append((garage, carport, case_id))
+
+    conn.executemany(
+        "UPDATE listings SET has_garage = ?, has_carport = ? WHERE case_id = ?",
+        updates,
+    )
+    conn.commit()
+    return len(updates)
 
 
 def upsert(conn: sqlite3.Connection, rows: list[dict], now: str) -> tuple[int, int]:

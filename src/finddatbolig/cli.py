@@ -58,6 +58,14 @@ def cmd_distances(args) -> int:
     return 0
 
 
+def cmd_buildings(args) -> int:
+    """Fill in garage and carport from the scrapes already stored."""
+    conn = connect()
+    print(f"{ingest.backfill_buildings(conn)} listings updated")
+    conn.close()
+    return 0
+
+
 def cmd_serve(args) -> int:
     """Hand over the built site. A preview harness, not an application server.
 
@@ -151,6 +159,12 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("distances", help="recompute transit proximity only")
     p.set_defaults(func=cmd_distances)
+
+    p = sub.add_parser(
+        "buildings",
+        help="re-read the stored scrape for garage and carport",
+    )
+    p.set_defaults(func=cmd_buildings)
 
     p = sub.add_parser("build", help="write the static site to site/")
     p.add_argument("--out", type=Path, default=Path("site"))

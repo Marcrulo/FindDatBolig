@@ -134,6 +134,35 @@ const tests = {
     // Case should not matter to someone typing into a search box.
     assert.deepStrictEqual(ids("q=STATIONEN"), new Set(["a"]));
   },
+  /* Somewhere to put the car, read off the BBR building register rather than
+     the sales text: four in five homes with a registered garage never mention
+     one, and plenty that do mean "mulighed for garage". One box covers both
+     kinds, because which of the two the register happened to record is not
+     the question being asked. */
+  "the parking box takes a garage or a carport, either one"() {
+    const homes = [
+      { case_id: "g", has_garage: 1, has_carport: 0 },
+      { case_id: "c", has_garage: 0, has_carport: 1 },
+      { case_id: "both", has_garage: 1, has_carport: 1 },
+      { case_id: "neither", has_garage: 0, has_carport: 0 },
+      // No buildings listed at this address at all - a fifth of the flats.
+      { case_id: "unknown", has_garage: null, has_carport: null },
+    ];
+    const got = q => new Set(app.queryListings(homes, new URLSearchParams(q))
+      .listings.map(l => l.case_id));
+
+    assert.deepStrictEqual(got("parking=true"), new Set(["g", "c", "both"]));
+    assert.deepStrictEqual(got(""), new Set(
+      ["g", "c", "both", "neither", "unknown"]));
+  },
+  "a home the register says nothing about is never claimed to have one"() {
+    // NULL is "nobody looked", not "no". Either way it is not a match, but
+    // the database must not be made to say the stronger thing - and one
+    // missing column must not be read as an answer for the other.
+    const homes = [{ case_id: "unknown", has_garage: null, has_carport: null }];
+    assert.strictEqual(
+      app.queryListings(homes, new URLSearchParams("parking=true")).total, 0);
+  },
   "a link from before the price-drop box still means something"() {
     // The checkbox is gone. A bookmark that names it should quietly stop
     // asking rather than filter on a column nothing reads any more - and
