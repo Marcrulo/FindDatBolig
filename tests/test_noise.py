@@ -219,3 +219,83 @@ def test_every_corner_of_the_view_box_lands_inside_the_grid():
             e, n = to_utm32(lat, lon)
             assert 0 <= (e - origin[0]) / noise.RESOLUTION_M <= width
             assert 0 <= (origin[1] - n) / noise.RESOLUTION_M <= height
+
+
+# ---------- the holes the source leaves where buildings stand ----------
+
+def grid_from(rows):
+    """A band image from rows of digits, '.' for nothing drawn."""
+    img = Image.new("L", (len(rows[0]), len(rows)))
+    img.putdata([0 if c == "." else int(c) for row in rows for c in row])
+    return img
+
+
+def rows_of(img):
+    data = list(img.get_flattened_data())
+    return ["".join("." if v == 0 else str(v) for v in data[r * img.width:(r + 1) * img.width])
+            for r in range(img.height)]
+
+
+def test_a_single_cell_hole_is_filled_from_around_it():
+    # Miljoestyrelsen computes no noise inside a building, so every house is
+    # a hole - and a listing's coordinates are its address point, inside the
+    # building. Left alone, a home reads as quiet because it is the hole.
+    filled = noise.fill_holes(grid_from([
+        "22222",
+        "22222",
+        "22.22",
+        "22222",
+        "22222",
+    ]))
+    assert rows_of(filled)[2] == "22222"
+
+
+def test_a_quiet_area_larger_than_a_building_is_left_alone():
+    # Not every hole is a building: an inner courtyard really is quieter, and
+    # the mapping really did compute it. Anything wider than one cell - 20 m,
+    # about a house - stays.
+    filled = noise.fill_holes(grid_from([
+        "3333333",
+        "3333333",
+        "33...33",
+        "33...33",
+        "33...33",
+        "3333333",
+        "3333333",
+    ]))
+    assert rows_of(filled)[3] == "33...33"
+
+
+def test_a_measured_cell_is_never_overwritten():
+    # A plain closing is extensive, so it would raise the quiet strip between
+    # two loud bands to the louder of them - reporting a home as noisier than
+    # the source ever calculated. Only cells with nothing in them are filled.
+    before = grid_from([
+        "44444",
+        "11111",
+        "44444",
+    ])
+    assert rows_of(noise.fill_holes(before)) == rows_of(before)
+
+
+def test_filling_never_makes_anywhere_quieter():
+    before = grid_from([
+        "13.31",
+        "3.5.3",
+        "13.31",
+    ])
+    after = noise.fill_holes(before)
+    for was, now in zip(before.get_flattened_data(), after.get_flattened_data()):
+        assert now >= was
+
+
+def test_a_hole_on_a_boundary_takes_the_louder_side():
+    # A house standing half in one band and half in the next gets the louder
+    # one, which is the convention the Danish limits are written against:
+    # a dwelling is assessed at its most exposed facade, not its average one.
+    filled = noise.fill_holes(grid_from([
+        "11222",
+        "11.22",
+        "11222",
+    ]))
+    assert rows_of(filled)[1] == "11222"

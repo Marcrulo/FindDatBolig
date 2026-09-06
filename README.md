@@ -65,18 +65,29 @@ together, whichever is loudest where the house is.
 It says things the motorway distance cannot. The loudest homes on the map are
 in Bredgade and Store Kongensgade, both nearly four kilometres from the
 nearest motorway and both over 75 dB, because what is outside the window is
-inner-city traffic. About 40% of the homes on the map are at 55 dB or above.
+inner-city traffic. About 46% of the homes on the map are at 55 dB or above.
 
 The same data draws as a heat wash under the streets, on its own toggle beside
 the line layers, with a key that appears with it.
 
-Two things to know about reading it. The mapping starts at 55 dB, so a home
+Three things to know about reading it. The mapping starts at 55 dB, so a home
 with no contour over it is *below* 55, not unmeasured - and the slider's
-quietest step is exactly that group. And the coverage is not uniform: major
-roads and railways are mapped over the whole country, but ordinary streets
-only inside the larger towns. Around Roskilde, Hillerød or Helsingør a quiet
+quietest step is exactly that group. The coverage is not uniform: major roads
+and railways are mapped over the whole country, but ordinary streets only
+inside the larger towns. Around Roskilde, Hillerød or Helsingør a quiet
 reading means quiet from the roads and railways that were measured, which is
 less than it means in Brøndby.
+
+And one number in six is inferred rather than measured. Miljøstyrelsen
+computes no noise *inside* a building, so every house is a hole in the data -
+and a listing's coordinates are its address point, which is inside the
+building. Left as they came, homes read as quiet because the home was the
+hole: across the well-mapped neighbourhoods a listing stood on one nearly
+twice as often as its share of the ground would predict. Gaps a single cell
+wide - 20 m, about a house - are filled in from what surrounds them, which
+moves 463 homes, 6% of the map, out of "below 55". Anything wider is left
+alone, because a courtyard really is quieter and the model really did
+calculate it that way.
 
 `uv run fdb noise` rebuilds it. Like `fdb geo` it is a hand-run step whose
 output is committed, and never runs in CI: the responses are cached under

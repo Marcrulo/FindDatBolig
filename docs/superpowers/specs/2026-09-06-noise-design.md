@@ -177,3 +177,39 @@ against the network - it is the one part that cannot be, the same as Overpass.
 Front end: the slider steps to the right dB, the filter keeps and drops the
 right bands, a listing with no value behaves as the other range filters make
 it behave, and the module still evaluates.
+
+## Amendment: the holes where the buildings are
+
+Built and looked at, the wash turned out to be full of small white speckles,
+and they are building-shaped. Miljoestyrelsen computes no noise inside a
+building footprint, so every house is a hole - and a listing's coordinates are
+its address point, inside the building. Homes therefore fall in the holes
+systematically: across the well-mapped neighbourhoods a listing stands on one
+11.1% of the time against 6.4% of the ground, 1.75 times what chance would
+give. 463 homes were reading "below 55" because the home was the hole.
+
+So gaps one cell wide are closed from what surrounds them. Three decisions in
+that sentence:
+
+**Only the gaps.** A morphological closing is extensive - it can only raise a
+value. Run over the whole grid at 3x3 it changes 103,302 cells, and 50,688 of
+them are cells the source did compute, raised to a louder band; the thin quiet
+strip between two loud ones is exactly what it eats. So the closing is applied
+only where nothing was drawn, and every measured cell keeps its value.
+
+**One cell, not more.** Not every hole is a building. An inner courtyard
+really is quieter and the model really did calculate it. At 20 m a house is
+one cell and a courtyard is two or more, so 3x3 separates them; 5x5 would fill
+another 48,647 cells and start taking the real ones.
+
+**The louder side at a boundary.** A house standing half in one band and half
+in the next comes out in the louder, which is what the closing does anyway and
+also the convention these limits are written against: a dwelling is assessed
+at its most exposed facade.
+
+52,614 cells filled, 0.56% of the grid. 463 listings gain a band and none
+lose one - which is guaranteed by the operation rather than observed.
+
+The cost is that one figure in sixteen is now inferred from its surroundings
+rather than measured. The alternative was a figure that is confidently wrong
+for 6% of the homes.

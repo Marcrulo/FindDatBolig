@@ -32,9 +32,9 @@ from pathlib import Path
 import httpx
 
 try:
-    from PIL import Image, ImageChops
+    from PIL import Image, ImageChops, ImageFilter
 except ImportError:                                         # pragma: no cover
-    Image = ImageChops = None
+    Image = ImageChops = ImageFilter = None
 
 from .config import DATA_DIR, GEO_DIR, VIEW_BBOX
 from .utm import from_mercator, to_mercator, to_utm32
@@ -102,6 +102,41 @@ def classify(image) -> "Image.Image":
     flat.paste(image.convert("RGB"), mask=drawn)
     matched = flat.quantize(palette=_match_palette(), dither=Image.Dither.NONE)
     return Image.frombytes("L", image.size, matched.tobytes()).point(_TO_BAND)
+
+
+# How wide a gap counts as a building rather than a quiet place. One cell is
+# 20 m, about the width of a house; a courtyard or a scrap of park is two or
+# more, and those are quiet for real - the model computed them that way.
+HOLE_FILL_PX = 3
+
+
+def fill_holes(bands, size: int = HOLE_FILL_PX):
+    """Fill the gaps the source leaves where buildings stand.
+
+    Miljoestyrelsen computes no noise inside a building footprint, so every
+    house is a hole in the render - and a listing's coordinates are its
+    address point, which is inside the building. Left as they come, homes
+    read as quiet because the home is the hole: across the well-mapped
+    neighbourhoods a listing stands on one nearly twice as often as its share
+    of the ground would predict.
+
+    So the gaps are closed from what surrounds them - but only the gaps. The
+    closing itself is the usual one, a dilation followed by an erosion, and it
+    is extensive: it can only make things louder. Run over the whole grid it
+    would also raise the thin quiet strip between two loud bands to the louder
+    of the two, which is a home reported as noisier than anyone calculated.
+    Half the cells such a closing touches here are cells the source did
+    compute. So it is applied only where the source drew nothing, and every
+    measured cell keeps the value it was given.
+    """
+    _require_pillow()
+    closed = (bands.filter(ImageFilter.MaxFilter(size))
+                   .filter(ImageFilter.MinFilter(size)))
+    # Where anything at all was drawn, keep it.
+    measured = bands.point(lambda band: 255 if band else 0)
+    filled = closed.copy()
+    filled.paste(bands, (0, 0), measured)
+    return filled
 
 
 def loudest(bands: list) -> "Image.Image":
@@ -461,6 +496,12 @@ def run(bbox: tuple = VIEW_BBOX) -> dict:
         )
         print(f"    {layer}")
 
+    # Before anything is written, so the grid a listing is filtered on and the
+    # picture drawn over the streets are the same reading of the same data.
+    gaps = combined.histogram()[0]
+    combined = fill_holes(combined)
+    filled = gaps - combined.histogram()[0]
+
     GEO_DIR.mkdir(parents=True, exist_ok=True)
     write_grid(GRID_PATH, combined, origin, RESOLUTION_M)
     overlay = render_overlay(combined, origin, RESOLUTION_M, bbox)
@@ -476,9 +517,9 @@ def run(bbox: tuple = VIEW_BBOX) -> dict:
         encoding="utf-8",
     )
 
-    histogram = combined.histogram()[:len(DB_UPPER)]
     return {
         "cells": width * height,
         "overlay": f"{overlay.width}x{overlay.height}",
-        "bands": histogram,
+        "bands": combined.histogram()[:len(DB_UPPER)],
+        "filled": filled,
     }

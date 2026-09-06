@@ -46,6 +46,7 @@ def cmd_noise(args) -> int:
     labels = ["below 55", "55-60", "60-65", "65-70", "70-75", "over 75"]
     for label, cells in zip(labels, counts["bands"]):
         print(f"    {label:>8} dB  {cells * 100 / counts['cells']:5.1f}% of the map")
+    print(f"  {counts['filled']:,} building-shaped gaps filled from around them")
     print(f"  overlay {counts['overlay']} -> {noise.OVERLAY_PATH}")
     return 0
 
