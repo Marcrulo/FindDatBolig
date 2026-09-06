@@ -134,6 +134,12 @@ const tests = {
     // Case should not matter to someone typing into a search box.
     assert.deepStrictEqual(ids("q=STATIONEN"), new Set(["a"]));
   },
+  "a link from before the price-drop box still means something"() {
+    // The checkbox is gone. A bookmark that names it should quietly stop
+    // asking rather than filter on a column nothing reads any more - and
+    // certainly rather than match nothing at all.
+    assert.deepStrictEqual(ids("price_drop=true"), new Set(["a", "b", "c"]));
+  },
   "the shortlist asks for specific homes by id"() {
     assert.deepStrictEqual(ids("ids=a&ids=c"), new Set(["a", "c"]));
   },

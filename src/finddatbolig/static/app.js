@@ -302,10 +302,6 @@ function matchesFilters(l, p) {
     if (p.get(key) === "true" && l[column] !== 1) return false;
   }
 
-  if (p.get("price_drop") === "true" && !(asNumber(l.price_change_pct) < 0)) {
-    return false;
-  }
-
   /* The shortlist sends an empty value when nothing is starred. Falling
      through to "no filter" would show the whole region as your favourites. */
   if (p.has("ids") && !p.getAll("ids").includes(l.case_id)) return false;
@@ -382,10 +378,6 @@ function params() {
   const step = document.getElementById("noise_max").value;
   const noise = step === "" ? 0 : NOISE_DB[+step];
   if (noise) p.set("noise_max", noise);
-
-  for (const id of ["price_drop"]) {
-    if (document.getElementById(id).checked) p.set(id, "true");
-  }
 
   for (const [key, set] of Object.entries(chosen)) {
     for (const v of set) p.append(key, v);
@@ -660,7 +652,6 @@ const FILTER_LABELS = [
   { keys: ["noise_max"], label: "Noise", fmt: a => "≤ " + a + " dB" },
   { keys: ["types"], label: "Type", fmt: (...v) => v.map(t => TYPE_NAMES[t] || t).join(", ") },
   { keys: ["energy"], label: "Energy", fmt: (...v) => v.join(", ") },
-  { keys: ["price_drop"], label: "Price dropped", fmt: () => "yes" },
   { keys: ["q"], label: "Address", fmt: v => `“${v}”` },
   { keys: ["kw"], label: "Keyword", fmt: (...v) => v.join(", ") },
 ];
