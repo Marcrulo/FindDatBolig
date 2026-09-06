@@ -211,6 +211,9 @@ button:focus-visible {
   appearance: none;
   height: 18px;
   background: transparent;
+  /* Shared with the gradient the script builds: the colour boundaries have to
+     be placed in the thumb's coordinates, and those depend on its width. */
+  --noise-thumb: 14px;
 }
 .noise-slider input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
@@ -227,17 +230,19 @@ button:focus-visible {
 .noise-slider input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
-  margin-top: -5px;
+  width: var(--noise-thumb);
+  height: var(--noise-thumb);
+  /* Half the track's height less half the thumb's, so it rides the middle of
+     the bar rather than a pixel below it. */
+  margin-top: -4px;
   border-radius: 50%;
   background: var(--text);
   border: 2px solid var(--panel);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
 .noise-slider input[type="range"]::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
+  width: var(--noise-thumb);
+  height: var(--noise-thumb);
   border-radius: 50%;
   background: var(--text);
   border: 2px solid var(--panel);

@@ -60,20 +60,21 @@
     </section>
 
     <section class="group">
-      <h2 class="eyebrow">Distance to transit</h2>
       <div class="slider" data-unit="m">
-        <label for="transit_max">Public transport <output id="transit_max_out">any</output></label>
+        <label for="transit_max">Distance to public transport
+          <output id="transit_max_out">any</output></label>
         <input type="range" id="transit_max" min="0" max="5000" step="100" value="0">
       </div>
     </section>
 
     <section class="group">
-      <h2 class="eyebrow">Traffic noise</h2>
-      <!-- Five bands are mapped and no more, so the slider counts bands and
-           the label says what each one means in dB. -->
+      <!-- Five bands are mapped and no more, so the slider counts bands, and
+           the last stop is "any" rather than the first: dragging right
+           loosens. It opens there, which is also what "Clear all" restores. -->
       <div class="slider noise-slider">
-        <label for="noise_max">Noise at most <output id="noise_max_out">any</output></label>
-        <input type="range" id="noise_max" min="0" max="5" step="1" value="0">
+        <label for="noise_max">Max tolerated noise (dB)
+          <output id="noise_max_out">any</output></label>
+        <input type="range" id="noise_max" min="0" max="5" step="1" value="5">
       </div>
     </section>
 

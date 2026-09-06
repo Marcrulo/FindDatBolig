@@ -208,10 +208,15 @@ const RANGE_FILTERS = [
 
 /* The national mapping draws five bands and no more, so the slider steps
    through them rather than through dB: every position it can stop at is one
-   the data can answer, and there is no dead stretch to drag across. Position
-   0 is "any", the way every other slider here reads it. The URL still carries
-   dB, because that is what a shared link should say. */
-const NOISE_DB = [0, 55, 60, 65, 70, 75];
+   the data can answer, and there is no dead stretch to drag across. The URL
+   still carries dB, because that is what a shared link should say.
+
+   Strictest first and "any" at the far right, so dragging right always
+   loosens. The other way round put the loosest setting at the left end and
+   the strictest one notch in from it, which reads backwards on a scale that
+   is otherwise quiet-to-loud. */
+const NOISE_DB = [55, 60, 65, 70, 75, 0];
+const NOISE_ANY_STEP = NOISE_DB.length - 1;
 
 const TRANSIT_COLUMNS = [
   ["dist_s_train_m", "s_train_max"],
@@ -331,7 +336,11 @@ function params() {
     if (v > 0) p.set("transit_max", v);   // 0 on the slider means "no limit"
   }
 
-  const noise = NOISE_DB[+document.getElementById("noise_max").value];
+  /* An unset slider is no limit, not step 0. Step 0 is the strictest setting
+     there is, and reading a blank as "55 dB" would hide most of the map on
+     the strength of a control nobody had touched. */
+  const step = document.getElementById("noise_max").value;
+  const noise = step === "" ? 0 : NOISE_DB[+step];
   if (noise) p.set("noise_max", noise);
 
   for (const id of ["price_drop"]) {
@@ -665,12 +674,22 @@ async function loadNoise() {
 
   /* The slider is given the same colours as the wash, in hard steps: it
      stops on bands, so a gradient would promise positions it does not have.
-     The first sixth is "any", which is not a band and is not coloured. */
-  const stops = meta.legend.map((step, i) =>
-    `${esc(step.colour)} ${(i + 1) * 100 / (meta.legend.length + 1)}% ` +
-    `${(i + 2) * 100 / (meta.legend.length + 1)}%`).join(", ");
+     The last step is "any", which is not a band and is not coloured.
+
+     The bands are laid out where the thumb actually goes, which is not where
+     equal slices of the track would put them. A range input's thumb travels
+     from half its own width in to half its width from the far end, so its
+     centres sit at 0, 20, 40, 60, 80 and 100 per cent of *that* run - and
+     six equal blocks of the track would have their centres at 8.3, 25, 41.7
+     and so on. Every notch would sit off its own colour, the ends worst. So
+     each boundary is drawn halfway between two thumb centres instead. */
+  const steps = NOISE_DB.length;
+  const at = i => `calc(var(--noise-thumb) / 2 + (100% - var(--noise-thumb))` +
+                  ` * ${((i + 0.5) / (steps - 1)).toFixed(5)})`;
+  const track = meta.legend.map((step, i) =>
+    `${esc(step.colour)} ${i === 0 ? "0" : at(i - 1)} ${at(i)}`).join(", ");
   document.getElementById("noise_max").style.setProperty(
-    "--noise-track", `transparent 0 ${100 / (meta.legend.length + 1)}%, ${stops}`);
+    "--noise-track", `${track}, transparent ${at(meta.legend.length - 1)} 100%`);
 
   const legend = document.getElementById("noise-legend");
   const ramp = meta.legend.map(step => esc(step.colour)).join(", ");
@@ -1099,12 +1118,10 @@ async function init() {
   }
 
   {
+    // The label already says dB, so the value is just the number.
     const input = document.getElementById("noise_max");
     const out = document.getElementById("noise_max_out");
-    const sync = () => {
-      const db = NOISE_DB[+input.value];
-      out.textContent = db ? "≤ " + db + " dB" : "any";
-    };
+    const sync = () => { out.textContent = NOISE_DB[+input.value] || "any"; };
     input.addEventListener("input", sync);
     sync();
   }
@@ -1115,6 +1132,7 @@ async function init() {
       else if (i.type === "range") i.value = 0;
       else i.value = "";
     });
+    document.getElementById("noise_max").value = NOISE_ANY_STEP;
     Object.values(chosen).forEach(s => s.clear());
     document.querySelectorAll(".chip").forEach(c => c.setAttribute("aria-pressed", "false"));
     document.querySelectorAll(".slider output").forEach(o => { o.textContent = "any"; });
@@ -1279,10 +1297,13 @@ function restoreFromUrl() {
   LEGACY_TRANSIT.forEach(k => p.delete(k));
 
   /* The link carries dB and the control counts bands, so the one has to be
-     turned back into the other before the generic restore below sets it. */
+     turned back into the other before the generic restore below sets it. A
+     figure that is not a band falls back to no limit: step 0 is the
+     strictest setting there is, and a parameter nobody can read should not
+     quietly apply it. */
   if (p.has("noise_max")) {
     const step = NOISE_DB.indexOf(+p.get("noise_max"));
-    p.set("noise_max", String(step < 0 ? 0 : step));
+    p.set("noise_max", String(step < 0 ? NOISE_ANY_STEP : step));
   }
 
   const sortSelect = document.getElementById("sort");

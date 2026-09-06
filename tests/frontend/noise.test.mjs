@@ -8,7 +8,8 @@ import assert from "assert";
 import { loadApp, dom } from "./harness.mjs";
 
 const app = loadApp(["matchesFilters", "queryListings", "params",
-                     "restoreFromUrl", "NOISE_DB", "SORTABLE_KEYS"]);
+                     "restoreFromUrl", "NOISE_DB", "NOISE_ANY_STEP",
+                     "SORTABLE_KEYS"]);
 
 /* One home per band, plus one the grid never covered. */
 const HOMES = [
@@ -51,13 +52,29 @@ const tests = {
     assert.ok(!ids("noise_max=75").has("unmeasured"));
   },
 
+  "the slider runs strictest first and ends at any"() {
+    // Left to right is quiet to loud and then no limit at all, so dragging
+    // right always loosens. "any" before 55 dB made the far left the loosest
+    // setting and the next notch the strictest.
+    assert.deepStrictEqual(app.NOISE_DB, [55, 60, 65, 70, 75, 0]);
+    assert.strictEqual(app.NOISE_DB[app.NOISE_ANY_STEP], 0);
+  },
+
   "the slider steps through bands and the url carries dB"() {
-    dom("noise_max").value = "2";
+    dom("noise_max").value = "1";
     assert.strictEqual(app.params().get("noise_max"), "60");
   },
 
+  "a slider that has never been touched sets no filter"() {
+    // Now that "any" is the last step rather than the first, an empty or
+    // unreadable value can no longer be treated as step 0 - that is the
+    // strictest setting there is, and it would silently hide most of the map.
+    dom("noise_max").value = "";
+    assert.strictEqual(app.params().get("noise_max"), null);
+  },
+
   "the slider at rest sets no filter at all"() {
-    dom("noise_max").value = "0";
+    dom("noise_max").value = String(app.NOISE_ANY_STEP);
     assert.strictEqual(app.params().get("noise_max"), null);
   },
 
@@ -65,8 +82,17 @@ const tests = {
     globalThis.location = { search: "?noise_max=70" };
     dom("noise_max").value = "0";
     app.restoreFromUrl();
-    assert.strictEqual(dom("noise_max").value, "4");
-    assert.strictEqual(app.NOISE_DB[4], 70);
+    assert.strictEqual(dom("noise_max").value, "3");
+    assert.strictEqual(app.NOISE_DB[3], 70);
+  },
+
+  "a link carrying a dB that is not a band falls back to no limit"() {
+    // Falling back to step 0 would silently apply the strictest filter there
+    // is, which is the opposite of what a broken parameter should do.
+    globalThis.location = { search: "?noise_max=63" };
+    dom("noise_max").value = "1";
+    app.restoreFromUrl();
+    assert.strictEqual(dom("noise_max").value, String(app.NOISE_ANY_STEP));
   },
 
   "noise is sortable"() {
