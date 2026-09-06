@@ -36,10 +36,6 @@
         <input type="text" inputmode="numeric" id="price_min" placeholder="From">
         <input type="text" inputmode="numeric" id="price_max" placeholder="To">
       </div>
-      <div class="pair">
-        <input type="text" inputmode="numeric" id="ppa_min" placeholder="kr/m² from">
-        <input type="text" inputmode="numeric" id="ppa_max" placeholder="kr/m² to">
-      </div>
       <label class="check"><input type="checkbox" id="price_drop"> Price has dropped</label>
 
       <figure class="dist" id="dist" hidden>
@@ -58,10 +54,6 @@
         <input type="number" id="area_max" placeholder="m² to">
       </div>
       <div class="pair">
-        <input type="number" id="lot_min" placeholder="Lot m² from">
-        <input type="number" id="lot_max" placeholder="Lot m² to">
-      </div>
-      <div class="pair">
         <input type="number" id="rooms_min" placeholder="Rooms from" step="1">
         <input type="number" id="rooms_max" placeholder="Rooms to" step="1">
       </div>
@@ -73,18 +65,13 @@
         <label for="transit_max">Public transport <output id="transit_max_out">any</output></label>
         <input type="range" id="transit_max" min="0" max="5000" step="100" value="0">
       </div>
-
-      <div class="slider">
-        <label for="motorway_min">Motorway at least <output id="motorway_min_out">any</output></label>
-        <input type="range" id="motorway_min" min="0" max="2000" step="100" value="0">
-      </div>
     </section>
 
     <section class="group">
       <h2 class="eyebrow">Traffic noise</h2>
       <!-- Five bands are mapped and no more, so the slider counts bands and
            the label says what each one means in dB. -->
-      <div class="slider">
+      <div class="slider noise-slider">
         <label for="noise_max">Noise at most <output id="noise_max_out">any</output></label>
         <input type="range" id="noise_max" min="0" max="5" step="1" value="0">
       </div>
@@ -104,21 +91,11 @@
       <h2 class="eyebrow">Built &amp; listed</h2>
       <div class="pair">
         <input type="number" id="year_min" placeholder="Built after">
-        <input type="number" id="year_max" placeholder="Built before">
       </div>
       <div class="pair">
         <input type="number" id="dom_min" placeholder="Days listed min">
         <input type="number" id="dom_max" placeholder="Days listed max">
       </div>
-      <div class="pair">
-        <input type="number" id="expense_min" placeholder="Expense kr/mo min">
-        <input type="number" id="expense_max" placeholder="Expense kr/mo max">
-      </div>
-    </section>
-
-    <section class="group">
-      <h2 class="eyebrow">Municipality</h2>
-      <div id="municipalities" class="chips scrollable"></div>
     </section>
   </div>
 
@@ -136,10 +113,10 @@
   <div id="status" class="status" hidden></div>
 
   <button id="layers-toggle" class="only-narrow" aria-controls="layers"
-          aria-expanded="false">Lines</button>
+          aria-expanded="false">Map filters</button>
 
   <div id="layers" class="layer-panel">
-    <h2 class="eyebrow">Lines on the map</h2>
+    <h2 class="eyebrow">Map filters</h2>
     <div class="systems" id="systems"></div>
     <label class="check layer-check"><input type="checkbox" id="layer-stations" checked> Station markers</label>
     <label class="check layer-check"><input type="checkbox" id="layer-areas"> Designated housing areas</label>
@@ -152,7 +129,6 @@
 
   <div class="view-toggle">
     <button id="filters-toggle" class="only-narrow">Filters</button>
-    <button id="view-map" class="active">Map</button>
     <button id="view-table">Table</button>
     <select id="sort" hidden>
       <option value="price">Price, low to high</option>
@@ -167,6 +143,10 @@
     </select>
   </div>
 
+  <!-- The map stays visible in the margin round the table, and clicking it is
+       one of the two ways out. The backdrop is what catches that click. -->
+  <div id="table-backdrop" class="table-backdrop" hidden></div>
+  <button id="table-close" class="table-close" hidden>Close</button>
   <section id="table-view" hidden></section>
 </main>
 

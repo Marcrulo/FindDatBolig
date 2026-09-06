@@ -31,6 +31,11 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
 
 
 // Boligsiden's own type names, in English and short enough for a chip.
+/* Which types get a chip. The rest still show their proper name wherever one
+   turns up in a listing - this is about what is worth offering as a filter,
+   not about what exists. */
+const OFFERED_TYPES = ["villa", "condo", "terraced house", "villa apartment"];
+
 const TYPE_NAMES = {
   villa: "House",
   condo: "Apartment",
@@ -106,7 +111,7 @@ map.getPane("noise").style.zIndex = 350;
 // screen. Esri's grey canvas needs no API key; CARTO's tiles now do.
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas";
 L.tileLayer(`${ESRI}/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
-  attribution: "Esri, HERE, Garmin &copy; OpenStreetMap | transit: Rejseplanen | listings: Boligsiden",
+  attribution: "Esri, HERE, Garmin &copy; OpenStreetMap | transit: Rejseplanen | listings: Boligsiden | noise: Milj\u00f8styrelsen",
   maxZoom: MAX_ZOOM,
   maxNativeZoom: MAX_TILE_ZOOM,
 }).addTo(map);
@@ -153,12 +158,12 @@ const AREA_STYLE = {
 
 /* ---------- filters ---------- */
 
-const chosen = { types: new Set(), energy: new Set(), municipalities: new Set() };
+const chosen = { types: new Set(), energy: new Set() };
 
 /* 1500000 and 150000 look alike at a glance, and a number input cannot show a
    thousands separator. So the money fields are text, grouped as you type in
    the same Danish form the prices are printed in, and read back as digits. */
-const GROUPED_FIELDS = ["price_min", "price_max", "ppa_min", "ppa_max"];
+const GROUPED_FIELDS = ["price_min", "price_max"];
 
 const digitsOnly = v => String(v ?? "").replace(/\D/g, "");
 const grouped = digits => digits === "" ? "" : Number(digits).toLocaleString("da-DK");
@@ -192,18 +197,12 @@ function regroup(input) {
 const RANGE_FILTERS = [
   ["price_min", "price", 1], ["price_max", "price", -1],
   ["area_min", "housing_area", 1], ["area_max", "housing_area", -1],
-  ["lot_min", "lot_area", 1], ["lot_max", "lot_area", -1],
   ["rooms_min", "rooms", 1], ["rooms_max", "rooms", -1],
-  ["year_min", "year_built", 1], ["year_max", "year_built", -1],
-  ["ppa_min", "price_per_area", 1], ["ppa_max", "price_per_area", -1],
-  ["expense_min", "monthly_expense", 1], ["expense_max", "monthly_expense", -1],
+  ["year_min", "year_built", 1],
   ["dom_min", "days_on_market", 1], ["dom_max", "days_on_market", -1],
-  /* The motorway slider runs the other way round to everything else: it sets
-     a minimum, because a motorway is a thing to be far from. */
-  ["motorway_min", "dist_motorway_m", 1],
-  /* Noise is a ceiling again. noise_db holds the top of the band a home
-     stands in, so "at most 60" is the below-55 group and the 55-60 group and
-     nothing else; holding the bottom of the band would let 60-65 through. */
+  /* noise_db holds the top of the band a home stands in, so "at most 60" is
+     the below-55 group and the 55-60 group and nothing else; holding the
+     bottom of the band would let 60-65 through. */
   ["noise_max", "noise_db", -1],
 ];
 
@@ -260,14 +259,13 @@ function matchesFilters(l, p) {
     if (!near) return false;
   }
 
-  for (const [key, column] of [["types", "address_type"],
-                               ["municipalities", "municipality_slug"]]) {
+  {
     // An empty value here just means the chip list is unset - nothing was
     // deliberately chosen, so it matches everything. That is not the same
     // statement as an empty "ids" below, which is a real, deliberate filter
     // for nothing at all - do not "fix" the two to agree.
-    const chosen = p.getAll(key).filter(v => v !== "");
-    if (chosen.length && !chosen.includes(l[column])) return false;
+    const types = p.getAll("types").filter(v => v !== "");
+    if (types.length && !types.includes(l.address_type)) return false;
   }
 
   /* Energy is filtered by step, not by the exact label: A2010, A2015, A2020
@@ -324,14 +322,13 @@ function params() {
   const put = (k, v) => { if (v !== "" && v != null) p.set(k, v); };
 
   for (const id of [
-    "price_min", "price_max", "area_min", "area_max", "lot_min", "lot_max",
-    "rooms_min", "rooms_max", "year_min", "year_max", "ppa_min", "ppa_max",
-    "expense_min", "expense_max", "dom_min", "dom_max", "q",
+    "price_min", "price_max", "area_min", "area_max",
+    "rooms_min", "rooms_max", "year_min", "dom_min", "dom_max", "q",
   ]) put(id, fieldValue(id));
 
-  for (const id of ["transit_max", "motorway_min"]) {
-    const v = +document.getElementById(id).value;
-    if (v > 0) p.set(id, v);           // 0 on the slider means "no limit"
+  {
+    const v = +document.getElementById("transit_max").value;
+    if (v > 0) p.set("transit_max", v);   // 0 on the slider means "no limit"
   }
 
   const noise = NOISE_DB[+document.getElementById("noise_max").value];
@@ -434,19 +431,14 @@ function explainEmptyResult() {
    diagnosis and the clear buttons all agree on what a filter is called. */
 const FILTER_LABELS = [
   { keys: ["price_min", "price_max"], label: "Price", fmt: (a, b) => range(a, b, kr) },
-  { keys: ["ppa_min", "ppa_max"], label: "kr/m²", fmt: (a, b) => range(a, b, num) },
   { keys: ["area_min", "area_max"], label: "Size", fmt: (a, b) => range(a, b, v => num(v) + " m²") },
-  { keys: ["lot_min", "lot_max"], label: "Lot", fmt: (a, b) => range(a, b, v => num(v) + " m²") },
   { keys: ["rooms_min", "rooms_max"], label: "Rooms", fmt: range },
-  { keys: ["year_min", "year_max"], label: "Built", fmt: range },
-  { keys: ["expense_min", "expense_max"], label: "Expense", fmt: (a, b) => range(a, b, kr) },
+  { keys: ["year_min"], label: "Built", fmt: a => "from " + a },
   { keys: ["dom_min", "dom_max"], label: "Days listed", fmt: range },
   { keys: ["transit_max"], label: "Public transport", fmt: a => "≤ " + metres(a) },
-  { keys: ["motorway_min"], label: "From motorway", fmt: a => "≥ " + metres(a) },
   { keys: ["noise_max"], label: "Noise", fmt: a => "≤ " + a + " dB" },
   { keys: ["types"], label: "Type", fmt: (...v) => v.map(t => TYPE_NAMES[t] || t).join(", ") },
   { keys: ["energy"], label: "Energy", fmt: (...v) => v.join(", ") },
-  { keys: ["municipalities"], label: "Area", fmt: (...v) => v.length + " selected" },
   { keys: ["price_drop"], label: "Price dropped", fmt: () => "yes" },
   { keys: ["q"], label: "Search", fmt: v => `“${v}”` },
 ];
@@ -671,17 +663,22 @@ async function loadNoise() {
     className: "noise-overlay",
   }).addTo(noiseLayer);
 
+  /* The slider is given the same colours as the wash, in hard steps: it
+     stops on bands, so a gradient would promise positions it does not have.
+     The first sixth is "any", which is not a band and is not coloured. */
+  const stops = meta.legend.map((step, i) =>
+    `${esc(step.colour)} ${(i + 1) * 100 / (meta.legend.length + 1)}% ` +
+    `${(i + 2) * 100 / (meta.legend.length + 1)}%`).join(", ");
+  document.getElementById("noise_max").style.setProperty(
+    "--noise-track", `transparent 0 ${100 / (meta.legend.length + 1)}%, ${stops}`);
+
   const legend = document.getElementById("noise-legend");
   const ramp = meta.legend.map(step => esc(step.colour)).join(", ");
   legend.innerHTML =
     `<div class="noise-bar" style="--noise-ramp:${ramp}"></div>` +
     `<div class="noise-scale">` +
     meta.legend.map(step => `<span class="noise-step">${esc(step.label)}</span>`).join("") +
-    `</div><p class="noise-note">dB L<sub>den</sub>, the day-evening-night average.
-     Major roads and railways are mapped everywhere; ordinary streets only
-     inside the larger towns, so away from those a quiet reading means quiet
-     from the roads and railways that were measured.</p>
-     <p class="noise-note">${esc(meta.attribution)}</p>`;
+    `</div>`;
 }
 
 
@@ -860,20 +857,12 @@ function closeDetail() {
   clearBuses();
 }
 
-/* Walk the current results in the order they are sorted, so j and k move
-   through "cheapest first" or "closest to an S-train" as displayed. */
-function step(delta) {
-  if (!state.listings.length) return;
-  const current = state.selected
-    ? state.listings.findIndex(l => l.case_id === state.selected.case_id)
-    : -1;
-  const next = current < 0
-    ? (delta > 0 ? 0 : state.listings.length - 1)
-    : (current + delta + state.listings.length) % state.listings.length;
-  showDetail(state.listings[next].case_id);
-}
-
 const detail = document.getElementById("detail");
+
+/* How far away a station stops being worth naming. Past this it is not a
+   station you would use from this house, and printing four of them says the
+   home is well connected when it is not. */
+const TRANSIT_REACH_M = 5000;
 
 /* Which station you would actually walk to is a question about distance, not
    about which company runs it - so they are listed closest first, and the
@@ -886,9 +875,18 @@ function proximityRows(l) {
     { badge: "R", colour: "#7a1128", name: l.nearest_regional, dist: l.dist_regional_m },
   ].filter(r => r.dist != null).sort((a, b) => a.dist - b.dist);
 
-  if (!rows.length) return `<div class="prox-row"><span>Nothing measured yet.</span></div>`;
+  const near = rows.filter(r => r.dist <= TRANSIT_REACH_M);
 
-  return rows.map(r => `<div class="prox-row">
+  if (!near.length) {
+    // Measured and far is a different answer from never measured, and the
+    // panel should not report the second when it knows the first.
+    const why = rows.length
+      ? `No station within ${metres(TRANSIT_REACH_M)}.`
+      : "Nothing measured yet.";
+    return `<div class="prox-row"><span>${why}</span></div>`;
+  }
+
+  return near.map(r => `<div class="prox-row">
     <span class="badge" style="background:${r.colour}">${r.badge}</span>
     <span>${esc(r.name || "—")}</span>
     <span class="walk">${metres(r.dist)} &middot; ${walk(r.dist)}</span>
@@ -938,12 +936,6 @@ function showDetail(caseId) {
       <p class="detail-price">${kr(l.price)}</p>
       <p class="detail-addr">${esc(l.address || "")}, ${esc(l.zip_code || "")} ${esc(l.city || "")}
         &middot; ${esc(TYPE_NAMES[l.address_type] || l.address_type || "")}</p>
-      <div class="detail-nav">
-        <button id="detail-prev" title="Previous result (k)">&#8249; Prev</button>
-        <span class="muted" id="detail-pos"></span>
-        <button id="detail-next" title="Next result (j)">Next &#8250;</button>
-      </div>
-
       <dl class="spec">
         <div><dt>Living space</dt><dd>${num(l.housing_area)} m²</dd></div>
         <div><dt>Price per m²</dt><dd>${num(l.price_per_area)} kr</dd></div>
@@ -958,7 +950,6 @@ function showDetail(caseId) {
         <div><dt>Days listed</dt><dd>${num(l.days_on_market)}</dd></div>
         <div><dt>Price change</dt><dd>${esc(l.price_change_pct ? l.price_change_pct + " %" : "None")}</dd></div>
         <div><dt>Public valuation</dt><dd>${num(l.latest_valuation)} kr</dd></div>
-        <div><dt>Council tax</dt><dd>${esc(l.council_tax_pct ?? "—")} %</dd></div>
         <div><dt>To motorway</dt><dd>${metres(l.dist_motorway_m)}</dd></div>
         <div><dt>Traffic noise</dt><dd title="dB Lden from the 2022 national mapping: road, rail and Metro/Letbane, whichever is loudest here">${noiseLabel(l.noise_db)}</dd></div>
       </dl>
@@ -974,12 +965,6 @@ function showDetail(caseId) {
     </div>`;
 
   document.getElementById("detail-close").onclick = closeDetail;
-
-  const at = state.listings.findIndex(x => x.case_id === l.case_id);
-  document.getElementById("detail-pos").textContent =
-    at >= 0 ? `${at + 1} of ${num(state.listings.length)}` : "";
-  document.getElementById("detail-prev").onclick = () => step(-1);
-  document.getElementById("detail-next").onclick = () => step(1);
 
   focusListing(l);
   showBusesNear(l.lat, l.lon);
@@ -1067,7 +1052,7 @@ async function init() {
   const loaded = await fetchJson("data/meta.json");
   const homes = await fetchJson("data/listings.json");
   state.all = homes || [];
-  const meta = loaded || { bounds: {}, types: [], municipalities: [], energy: [] };
+  const meta = loaded || { bounds: {}, types: [], energy: [] };
 
   /* An empty page after a failed download looks exactly like an empty
      database, and saying the database is empty would be a lie about 7,000
@@ -1090,13 +1075,10 @@ async function init() {
   document.getElementById("brand-sub").textContent =
     `${num(meta.bounds.total)} homes · scraped ${(meta.bounds.updated_at || "").slice(0, 10)}`;
 
-  buildChips("types", meta.types.map(t => ({
-    value: t.value, label: TYPE_NAMES[t.value] || t.value, count: t.count,
-  })));
+  buildChips("types", meta.types
+    .filter(t => OFFERED_TYPES.includes(t.value))
+    .map(t => ({ value: t.value, label: TYPE_NAMES[t.value] || t.value, count: t.count })));
   buildChips("energy", meta.energy.map(e => ({ value: e, label: e })));
-  buildChips("municipalities", meta.municipalities.map(m => ({
-    value: m.value, label: m.name, count: m.count,
-  })));
 
   for (const el of document.querySelectorAll("#filters input, #filters select")) {
     el.addEventListener("input", refresh);
@@ -1107,12 +1089,12 @@ async function init() {
     input.addEventListener("input", () => regroup(input));
   }
 
-  for (const id of ["transit_max", "motorway_min"]) {
-    const input = document.getElementById(id);
-    const out = document.getElementById(id + "_out");
-    // The motorway slider reads the other way round - a minimum distance.
-    const sign = id.endsWith("_min") ? "≥ " : "≤ ";
-    const sync = () => { out.textContent = +input.value === 0 ? "any" : sign + metres(+input.value); };
+  {
+    const input = document.getElementById("transit_max");
+    const out = document.getElementById("transit_max_out");
+    const sync = () => {
+      out.textContent = +input.value === 0 ? "any" : "≤ " + metres(+input.value);
+    };
     input.addEventListener("input", sync);
     sync();
   }
@@ -1160,21 +1142,24 @@ async function init() {
      stylesheet - and from each other. */
   const narrow = window.matchMedia("(max-width: 860px)");
 
-  const mapBtn = document.getElementById("view-map");
   const tableBtn = document.getElementById("view-table");
-  /* The table is a full-height panel, so the map's floating controls would
-     sit on top of it. They belong to the map, so they go away with it. */
+  const backdrop = document.getElementById("table-backdrop");
+  const closeBtn = document.getElementById("table-close");
+  /* The table is a panel laid over the map rather than a second view of the
+     site: the map stays where it was, showing round the edges, and clicking
+     that margin is one of the two ways back to it. The map's own floating
+     controls would sit on top of the panel, so they go away while it is up. */
   const setTableView = on => {
-    document.getElementById("table-view").hidden = !on;
-    // Sorting only shows in the table, which is where the sorted rows are.
-    document.getElementById("sort").hidden = !on;
+    for (const id of ["table-view", "table-backdrop", "table-close", "sort"]) {
+      document.getElementById(id).hidden = !on;
+    }
     document.body.classList.toggle("table-open", on);
     tableBtn.classList.toggle("active", on);
-    mapBtn.classList.toggle("active", !on);
     if (on) drawTable();
   };
-  mapBtn.onclick = () => setTableView(false);
   tableBtn.onclick = () => setTableView(true);
+  closeBtn.onclick = () => setTableView(false);
+  backdrop.onclick = () => setTableView(false);
   /* Rotating a phone, or dragging a window narrow, takes both of those
      buttons off the screen. Leaving the table up would leave nothing to
      press, so the map comes back with them. */
@@ -1185,15 +1170,13 @@ async function init() {
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
 
     if (e.key === "Escape") {
-      closeDetail();
+      if (!document.getElementById("table-view").hidden) setTableView(false);
+      else closeDetail();
       return;
     }
     if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
 
-    if (e.key === "j" || e.key === "k") {
-      e.preventDefault();
-      step(e.key === "j" ? 1 : -1);
-    } else if (e.key === "/") {
+    if (e.key === "/") {
       e.preventDefault();
       document.getElementById("q").focus();
     }

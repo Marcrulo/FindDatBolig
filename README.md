@@ -36,24 +36,26 @@ is rate-limiting you; everything else will have built anyway, and
 
 ## What you can filter on
 
-Price, price per m², living area, lot size, rooms, year built, energy label,
-monthly expense, days on market, price drops, property type, municipality,
-traffic noise, and free text over address and headline.
+Price, living area, rooms, year built, energy label, days on market, price
+drops, property type, traffic noise, and free text over address and headline.
+
+The list is deliberately shorter than the data is. A filter earns its place by
+being one somebody narrows on, not by being a column that exists: price per m²,
+lot size, monthly expense and the rest are still shown on every home and still
+sort the table, they just do not each get a box of their own.
 
 On top of that, every listing carries a precomputed straight-line distance to
 the nearest S-train, Metro, Letbane and regional/IC station, and to the nearest
-motorway. Those drive the distance sliders, so "villas within 800 m of an
-S-train" is a single query.
+motorway. The first four drive the distance slider, so "villas within 800 m of
+an S-train" is a single query; the motorway is a figure on the listing rather
+than a filter, because how loud a place is now has a better answer than how far
+it is from tarmac.
 
 Public transport is one slider, not four. A home 300 m from a Metro is well
 connected whether or not it is also near an S-train, so the slider asks about
 the closest station of any system — S-train, Metro, Letbane or Regional/IC.
 The per-system parameters (`s_train_max` and friends) still work, so older
 links keep their meaning; the app folds them into the single slider on load.
-
-The motorway slider runs the other way round to the rest: it sets a *minimum*
-distance, because a motorway is something to be far from. The measurement is
-to the road itself, not to a junction, so it tracks noise rather than access.
 
 ## Noise
 
@@ -110,13 +112,19 @@ removes it. When nothing matches, the app tries the search again without each
 filter in turn and offers you the one that helps most, rather than leaving you
 to guess which of a dozen controls is to blame.
 
-Keyboard: `j` and `k` walk through the results in their current sort order,
-`/` jumps to the search box, `Escape` closes the panel.
+The table opens over the map rather than instead of it: the map stays where it
+was, showing round the edges, and clicking that margin closes the table again -
+as does the close button, or `Escape`.
+
+Keyboard: `/` jumps to the search box, `Escape` closes whatever is open.
 
 Open a home and its nearest stations are listed closest first, whichever system
 they belong to — that, and not the operator, is what decides which one you
-would actually walk to. The distance to a motorway sits with the other figures
-instead, because a motorway is not somewhere you can go. The energy label wears
+would actually walk to. Only stations within 5 km are named: four of them
+listed for a house in Gribskov reads as well connected when the nearest
+platform is an hour away, so past that the panel says so instead. The distance
+to a motorway sits with the other figures, because a motorway is not somewhere
+you can go. The energy label wears
 its own step on the Danish scale, dark green through to red, and a Google Maps
 link drops a pin on the exact coordinates rather than searching for the street.
 

@@ -31,7 +31,7 @@ const tests = {
     assert.strictEqual(price.fmt("3000000", null), `from ${lo} kr`);
     // A year is not money and must not be grouped into "2.005".
     const built = app.FILTER_LABELS.find(f => f.label === "Built");
-    assert.strictEqual(built.fmt("2005", "2010"), "2005 – 2010");
+    assert.strictEqual(built.fmt("2005"), "from 2005");
   },
   "a very short walk still rounds up to a minute"() {
     assert.strictEqual(app.walk(10), "1 min walk");
@@ -71,6 +71,25 @@ const tests = {
   },
   "a house with no measured station still renders"() {
     assert.ok(app.proximityRows({}).includes("Nothing measured"));
+  },
+  "a station too far to walk to is not listed as this house's station"() {
+    // Four stations named for a house in Gribskov says it is well connected
+    // when the nearest platform is an hour away.
+    const html = app.proximityRows({
+      nearest_s_train: "Hillerod", dist_s_train_m: 900,
+      nearest_metro: "Vanlose", dist_metro_m: 26000,
+    });
+    assert.ok(html.includes("Hillerod"));
+    assert.ok(!html.includes("Vanlose"));
+  },
+  "a house with every station out of reach says so"() {
+    // Different from having no measurement at all: these were measured, and
+    // the answer is that none of them is near.
+    const html = app.proximityRows({
+      nearest_s_train: "Hillerod", dist_s_train_m: 26000,
+    });
+    assert.ok(html.includes("within"), html);
+    assert.ok(!html.includes("Nothing measured"), html);
   },
   "an energy label carries the colour of its own step on the scale"() {
     assert.ok(app.energyLabel("A2020").includes("#14803c"));

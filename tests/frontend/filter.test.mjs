@@ -1,8 +1,7 @@
 /* The filter that used to be SQL.
  *
- * These are web.py's tests, carried over: the behaviour did not change, only
- * the language it is written in. The three rules worth reading twice are the
- * transit OR group, the motorway floor, and the energy A step.
+ * These are web.py's tests, carried over. The two rules worth reading twice
+ * are the transit OR group and the energy A step.
  */
 import assert from "assert";
 import { loadApp } from "./harness.mjs";
@@ -41,14 +40,14 @@ const tests = {
       new Set(["a", "c"]));
   },
   "a range filter excludes a home with no value for that column"() {
-    // SQL compares NULL to nothing, so a home with no recorded lot size
-    // never matched a lot-size range either. A missing lot is not a lot of
+    // SQL compares NULL to nothing, so a home with no recorded floor area
+    // never matched a size range either. A missing size is not a size of
     // zero, in either direction.
-    const homes = HOMES.concat([{ case_id: "no-lot", lot_area: null }]);
+    const homes = HOMES.concat([{ case_id: "no-size", housing_area: null }]);
     const got = query => new Set(
       app.queryListings(homes, new URLSearchParams(query)).listings.map(l => l.case_id));
-    assert.ok(!got("lot_min=100").has("no-lot"));
-    assert.ok(!got("lot_max=500").has("no-lot"));
+    assert.ok(!got("area_min=100").has("no-size"));
+    assert.ok(!got("area_max=500").has("no-size"));
   },
   "the transit sliders are alternatives, not requirements"() {
     // "c" is 900 m from an S-train and 250 m from the Metro. Asking for both
@@ -67,14 +66,11 @@ const tests = {
     assert.deepStrictEqual(ids("transit_max=100&s_train_max=1000"),
       new Set(["a", "c"]));
   },
-  "the motorway filter is a floor, not a ceiling"() {
-    // Unlike the transit sliders, this one keeps the homes far from a road.
-    assert.deepStrictEqual(ids("motorway_min=1000"), new Set(["b", "c"]));
-    assert.deepStrictEqual(ids("motorway_min=4000"), new Set(["b"]));
-  },
-  "the motorway rule still holds across the transit OR group"() {
-    assert.deepStrictEqual(ids("s_train_max=500&metro_max=500&motorway_min=1000"),
-      new Set(["c"]));
+  "a filter that is no longer offered no longer narrows anything"() {
+    // Distance to a motorway is still shown on a listing, but it stopped
+    // being something you can filter on - so an old link carrying it comes
+    // back with every home rather than a silently narrowed set.
+    assert.deepStrictEqual(ids("motorway_min=4000"), new Set(["a", "b", "c"]));
   },
   "different filters combine as AND"() {
     assert.deepStrictEqual(ids("s_train_max=1000&types=villa"), new Set(["c"]));

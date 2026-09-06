@@ -201,6 +201,48 @@ button:focus-visible {
   accent-color: var(--accent);
 }
 
+/* The noise slider wears the scale it filters on, in hard steps rather than a
+   gradient: it stops on bands, and a gradient would offer positions between
+   them that it cannot take. The leftmost sixth is "any", which is not a band,
+   so it stays empty. The colours arrive from the layer's own legend, so the
+   slider and the wash can never drift apart. */
+.noise-slider input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  background: transparent;
+}
+.noise-slider input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--noise-track, var(--panel-2)));
+  border: 1px solid var(--edge);
+}
+.noise-slider input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--noise-track, var(--panel-2)));
+  border: 1px solid var(--edge);
+}
+.noise-slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--text);
+  border: 2px solid var(--panel);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.noise-slider input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text);
+  border: 2px solid var(--panel);
+}
+
 .chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .chips.scrollable { max-height: 190px; overflow-y: auto; }
 
@@ -315,13 +357,6 @@ main { position: relative; height: 100vh; }
   font-variant-numeric: tabular-nums;
 }
 
-.noise-note {
-  margin: 8px 0 0;
-  font-size: 10.5px;
-  line-height: 1.45;
-  color: var(--text-dim);
-}
-
 /* The overlay is drawn on a graded scale rather than in five flat colours, so
    the browser is left to interpolate it as it scales: pinning it to
    `pixelated` turned 20 m cells into a mosaic of hard squares at every zoom
@@ -408,9 +443,37 @@ main { position: relative; height: 100vh; }
 
 /* ---------- table view ---------- */
 
+/* Catches a click on the map showing round the table, which is one of the two
+   ways out of it. Transparent: the point is to see the map is still there. */
+.table-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 440;
+}
+
+.table-close {
+  position: absolute;
+  top: 74px;
+  right: 26px;
+  z-index: 460;
+  font-family: "Barlow Condensed", sans-serif;
+  font-size: 13px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 5px 12px;
+  border-radius: 4px;
+  border: 1px solid var(--edge);
+  background: var(--panel-2);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.table-close:hover { border-color: #46556a; color: var(--text); }
+
 #table-view {
   position: absolute;
-  inset: 64px 12px 12px;
+  /* Wider margins than a panel needs, so that the map around it is plainly
+     still there and plainly clickable. */
+  inset: 64px 32px 32px;
   z-index: 450;
   background: var(--panel);
   border: 1px solid var(--edge);
@@ -618,9 +681,7 @@ tbody tr:hover { background: var(--panel-2); }
      button in the view toggle is already that, and two would be one too many. */
   #reopen { display: none; }
 
-  /* Nowhere to put a table this narrow, so it is not offered - and with only
-     one view left, a button to switch between views has nothing to say. */
-  #view-map,
+  /* Nowhere to put a table this narrow, so it is not offered. */
   #view-table { display: none; }
 
   /* A house takes the screen instead of a panel at the side of it, and sits
@@ -787,18 +848,6 @@ tbody tr:hover { background: var(--panel-2); }
 
 
 
-
-/* ---------- detail navigation ---------- */
-
-.detail-nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-.detail-nav .muted { color: var(--text-dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.detail-nav button { padding: 4px 10px; font-size: 12.5px; }
 
 
 /* With the layer panel folded behind a button, the corner is free: the chips
