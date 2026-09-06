@@ -949,7 +949,6 @@ function showDetail(caseId) {
         <div><dt>Net mortgage</dt><dd>${num(l.net_mortgage)} kr</dd></div>
         <div><dt>Days listed</dt><dd>${num(l.days_on_market)}</dd></div>
         <div><dt>Price change</dt><dd>${esc(l.price_change_pct ? l.price_change_pct + " %" : "None")}</dd></div>
-        <div><dt>Public valuation</dt><dd>${num(l.latest_valuation)} kr</dd></div>
         <div><dt>To motorway</dt><dd>${metres(l.dist_motorway_m)}</dd></div>
         <div><dt>Traffic noise</dt><dd title="dB Lden from the 2022 national mapping: road, rail and Metro/Letbane, whichever is loudest here">${noiseLabel(l.noise_db)}</dd></div>
       </dl>

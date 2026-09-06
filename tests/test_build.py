@@ -45,9 +45,19 @@ def test_the_build_carries_every_column_the_detail_panel_prints(filled, tmp_path
     # be in the one payload, or it cannot be shown at all.
     build.run(filled, tmp_path)
     listing = json.loads((tmp_path / "data/listings.json").read_text())[0]
-    for column in ("net_mortgage", "latest_valuation", "council_tax_pct",
-                   "first_seen_at", "case_url", "image_url", "realtor"):
+    for column in ("net_mortgage", "first_seen_at", "case_url", "image_url",
+                   "realtor"):
         assert column in listing, f"the detail panel prints {column}"
+
+
+def test_the_build_leaves_out_columns_nothing_reads(filled, tmp_path):
+    # Every column in here is another number per home over the wire, times
+    # seven thousand. One earns its place by something rendering it, and
+    # these stopped being rendered when the rows that printed them went.
+    build.run(filled, tmp_path)
+    listing = json.loads((tmp_path / "data/listings.json").read_text())[0]
+    for column in ("latest_valuation", "council_tax_pct", "raw", "description"):
+        assert column not in listing, f"nothing reads {column}"
 
 
 def test_the_build_carries_the_title_for_free_text_search(filled, tmp_path):

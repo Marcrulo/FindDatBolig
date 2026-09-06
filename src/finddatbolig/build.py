@@ -46,7 +46,7 @@ LIST_COLUMNS = [
     "days_on_market", "image_url", "realtor",
     "title",  # not displayed anywhere - carried so free text can search it
     "case_url", "first_seen_at",
-    "net_mortgage", "latest_valuation", "council_tax_pct",
+    "net_mortgage",
     "dist_s_train_m", "nearest_s_train", "dist_metro_m", "nearest_metro",
     "dist_letbane_m", "nearest_letbane", "dist_regional_m", "nearest_regional",
     "dist_motorway_m", "noise_db",
