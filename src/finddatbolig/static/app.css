@@ -19,6 +19,14 @@
 
 * { box-sizing: border-box; }
 
+/* The script hides things by setting el.hidden, which relies on the browser's
+   own [hidden] { display: none }. That rule loses to any author rule naming a
+   display - so .tags, .kw-add and the filter bar, all of them flex, stayed on
+   screen while claiming to be hidden. An empty flex box shows nothing, which
+   is why this went unnoticed until one of them had a dashed border. Neutralise
+   it once, here, rather than per element and one bug at a time. */
+[hidden] { display: none !important; }
+
 html, body {
   margin: 0;
   height: 100%;
@@ -571,7 +579,6 @@ tbody tr:hover { background: var(--panel-2); }
   overflow-y: auto;
   padding: 0 0 24px;
 }
-#detail[hidden] { display: none; }
 
 .detail-img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: var(--panel-2); }
 .detail-body { padding: 16px 18px; }
