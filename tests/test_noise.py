@@ -174,18 +174,54 @@ def test_the_overlay_covers_the_view_box_and_nothing_else():
     assert overlay.height == pytest.approx(3390, rel=0.05)
 
 
+def block(band, size=25):
+    return Image.new("L", (size, size), band)
+
+
 def test_the_saved_overlay_carries_the_display_palette(tmp_path):
     # Miljoestyrelsen's own yellow-to-blue is not a sequential scale and its
     # yellow is the colour the buses and motorways are already drawn in, so
-    # the picture is repainted on the way out.
-    bands = Image.new("L", (3, 1))
-    bands.putdata([0, 1, 5])
+    # the picture is repainted on the way out. Well inside an area of one
+    # band, the colour is that band's exactly - the smoothing below only ever
+    # works on the way from one band to the next.
+    for band, colour in enumerate(noise.DISPLAY_COLOURS, start=1):
+        noise.save_overlay(tmp_path / "noise.png", block(band))
+        saved = Image.open(tmp_path / "noise.png").convert("RGBA")
+        assert saved.getpixel((12, 12))[:3] == colour
+
+
+def test_nothing_drawn_stays_see_through(tmp_path):
+    bands = block(3)
+    bands.putpixel((12, 12), 0)
+    noise.save_overlay(tmp_path / "noise.png", bands)
+    saved = Image.open(tmp_path / "noise.png").convert("RGBA")
+    assert saved.getpixel((12, 12))[3] == 0
+
+
+def test_the_overlay_fades_between_bands_rather_than_stepping(tmp_path):
+    # Twenty-metre squares of flat colour read as a mosaic, not as a map of
+    # something that actually varies smoothly across a street.
+    bands = Image.new("L", (41, 5))
+    bands.paste(Image.new("L", (20, 5), 1), (0, 0))
+    bands.paste(Image.new("L", (21, 5), 5), (20, 0))
     noise.save_overlay(tmp_path / "noise.png", bands)
 
     saved = Image.open(tmp_path / "noise.png").convert("RGBA")
-    assert saved.getpixel((0, 0))[3] == 0, "nothing drawn must stay clear"
-    assert saved.getpixel((1, 0))[:3] == noise.DISPLAY_COLOURS[0]
-    assert saved.getpixel((2, 0))[:3] == noise.DISPLAY_COLOURS[4]
+    across = [saved.getpixel((x, 2))[:3] for x in range(41)]
+    between = [c for c in across if c not in noise.DISPLAY_COLOURS]
+    assert between, "the step between two bands should be graded, not abrupt"
+    # And graded in one direction, never doubling back.
+    reds = [c[0] for c in across]
+    assert reds == sorted(reds, reverse=True)
+
+
+def test_the_see_through_entry_is_not_black(tmp_path):
+    # It is what a browser blends towards wherever the overlay is scaled up,
+    # so black would draw a dark halo round every quiet area.
+    noise.save_overlay(tmp_path / "noise.png", block(2))
+    palette = Image.open(tmp_path / "noise.png").getpalette()[:3]
+    assert tuple(palette) != (0, 0, 0)
+    assert tuple(palette) == noise.DISPLAY_COLOURS[0]
 
 
 def test_the_legend_names_every_band_it_draws():

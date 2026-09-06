@@ -293,13 +293,19 @@ main { position: relative; height: 100vh; }
   border-top: 1px solid var(--edge);
 }
 
-.noise-scale {
-  display: flex;
-  gap: 2px;
+/* One continuous bar rather than five swatches, because that is what the map
+   draws: the wash grades from band to band instead of stepping. */
+.noise-bar {
+  height: 9px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--noise-ramp));
 }
 
-/* Each step is its own colour swatch with its range printed under it, so the
-   scale is read left to right without a key beside it. */
+.noise-scale {
+  display: flex;
+  margin-top: 3px;
+}
+
 .noise-step {
   flex: 1;
   font-size: 9.5px;
@@ -309,15 +315,6 @@ main { position: relative; height: 100vh; }
   font-variant-numeric: tabular-nums;
 }
 
-.noise-step::before {
-  content: "";
-  display: block;
-  height: 9px;
-  margin-bottom: 3px;
-  border-radius: 2px;
-  background: var(--noise-colour);
-}
-
 .noise-note {
   margin: 8px 0 0;
   font-size: 10.5px;
@@ -325,9 +322,12 @@ main { position: relative; height: 100vh; }
   color: var(--text-dim);
 }
 
-/* The mapping is on a 20 m grid. Letting the browser smooth it between zoom
-   levels would draw a precision the data does not have. */
-.noise-overlay { image-rendering: pixelated; }
+/* The overlay is drawn on a graded scale rather than in five flat colours, so
+   the browser is left to interpolate it as it scales: pinning it to
+   `pixelated` turned 20 m cells into a mosaic of hard squares at every zoom
+   past the one it was built for. The numbers are not smoothed - the grid a
+   home is filtered on keeps its edges - only the picture is. */
+.noise-overlay { image-rendering: auto; }
 
 .bus-result {
   margin-top: 10px;

@@ -32,9 +32,9 @@ from pathlib import Path
 import httpx
 
 try:
-    from PIL import Image, ImageChops, ImageFilter
+    from PIL import Image, ImageChops, ImageFilter, ImageMath
 except ImportError:                                         # pragma: no cover
-    Image = ImageChops = ImageFilter = None
+    Image = ImageChops = ImageFilter = ImageMath = None
 
 from .config import DATA_DIR, GEO_DIR, VIEW_BBOX
 from .utm import from_mercator, to_mercator, to_utm32
@@ -344,20 +344,81 @@ def legend() -> list[dict]:
     ]
 
 
+# The wash is drawn on a ramp rather than in five flat colours. Ten steps
+# between one band and the next, so a band still lands on its own colour
+# exactly - a home is not shown a colour that is not on the scale - while the
+# way from one to the next is graded instead of a wall.
+RAMP_PER_BAND = 10
+RAMP_STEPS = (len(DISPLAY_COLOURS) - 1) * RAMP_PER_BAND + 1
+
+# How far the grading reaches, in overlay pixels of about 20 m. Enough that
+# twenty-metre squares stop reading as a mosaic, little enough that a road
+# still looks like a road.
+SMOOTH_PX = 1.5
+
+
+def _ramp() -> list[tuple[int, int, int]]:
+    """The display colours, interpolated into RAMP_STEPS of one scale."""
+    span = len(DISPLAY_COLOURS) - 1
+    steps = []
+    for i in range(RAMP_STEPS):
+        at = i / (RAMP_STEPS - 1) * span
+        low = min(int(at), span - 1)
+        f = at - low
+        steps.append(tuple(
+            round(DISPLAY_COLOURS[low][k]
+                  + (DISPLAY_COLOURS[low + 1][k] - DISPLAY_COLOURS[low][k]) * f)
+            for k in range(3)
+        ))
+    return steps
+
+
+def _graded(overlay):
+    """The band overlay as ramp positions, graded across band boundaries.
+
+    The blur is normalised - divided by the same blur of the drawn area -
+    because a plain one falls away towards nothing at every edge and would
+    draw a pale rim round every region it touched.
+    """
+    span = len(DISPLAY_COLOURS) - 1
+    drawn = overlay.point(lambda band: 255 if band else 0)
+    # Spread the bands evenly over the full range, and round rather than
+    # truncate: an integer step here would drift a band off its own colour.
+    level = overlay.point(lambda band: round(max(0, band - 1) * 255 / span))
+    blurred = level.filter(ImageFilter.GaussianBlur(SMOOTH_PX))
+    weight = drawn.filter(ImageFilter.GaussianBlur(SMOOTH_PX))
+    # +1 keeps the division defined where nothing at all was drawn nearby.
+    share = ImageMath.lambda_eval(
+        lambda a: a["convert"](
+            a["level"] * 255 / a["max"](a["weight"], 1), "L"
+        ),
+        level=blurred, weight=weight,
+    )
+    steps = share.point(
+        lambda v: 1 + min(RAMP_STEPS - 1, round(v / 255 * (RAMP_STEPS - 1)))
+    )
+    graded = Image.new("L", overlay.size)          # 0 stays "nothing drawn"
+    graded.paste(steps, (0, 0), drawn)
+    return graded
+
+
 def save_overlay(path, overlay) -> None:
     """Write the overlay as a paletted PNG in the display colours.
 
-    Six colours over a mostly empty picture is what PNG compresses best, so
-    the whole of Zealand's noise arrives in a few hundred kilobytes.
+    A ramp of forty-odd colours over a mostly empty picture still compresses
+    to a few hundred kilobytes, and costs a good deal less than the same
+    picture in full colour would.
     """
     _require_pillow()
-    painted = Image.frombytes("P", overlay.size, overlay.tobytes())
-    entries = [(0, 0, 0), *DISPLAY_COLOURS]
+    painted = Image.frombytes("P", overlay.size, _graded(overlay).tobytes())
+    # Entry 0 is see-through, but it is also what a browser blends towards
+    # wherever it scales the overlay up. Black there would ring every quiet
+    # area with a dark halo, so it is the palest colour on the scale.
+    entries = [DISPLAY_COLOURS[0], *_ramp()]
     painted.putpalette(
         [v for c in entries for v in c] + [0] * 3 * (256 - len(entries))
     )
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    # Band 0 is "nothing was drawn here", which has to stay see-through.
     painted.save(path, optimize=True, transparency=0)
 
 

@@ -213,3 +213,43 @@ lose one - which is guaranteed by the operation rather than observed.
 The cost is that one figure in sixteen is now inferred from its surroundings
 rather than measured. The alternative was a figure that is confidently wrong
 for 6% of the homes.
+
+## Amendment: the wash is graded, not banded
+
+Five flat colours on a 20 m grid read as a mosaic of hard squares, which is a
+worse lie about traffic noise than a gradient is: the quantity really does
+vary smoothly across a street, and the squares are an artefact of where the
+sampling happened to fall.
+
+So the overlay is painted on a ramp of forty-one steps - ten between each pair
+of band colours - with the band values blurred by about a cell and a half
+before they are looked up. A band still lands on its own colour exactly, so
+nothing on the map is a colour that is not on the scale; only the way from one
+band to the next is graded. The blur is normalised, divided by the same blur
+of the drawn area, because a plain one falls off towards nothing at every edge
+and would ring each region with a pale rim.
+
+Three things had to change with it:
+
+**The transparent palette entry is no longer black.** It is what a browser
+blends towards wherever it scales the overlay, so black would have haloed
+every quiet area in dark. It is the palest colour on the scale instead.
+
+**`image-rendering: pixelated` is gone.** It was in the stylesheet on the
+argument that blockiness was honest about a 20 m grid. With a graded ramp the
+argument runs the other way: the browser's own interpolation finishes the job,
+and pinning it to `pixelated` was what turned the cells into a mosaic at every
+zoom past the one the overlay was built for.
+
+**The legend is a gradient bar** rather than five swatches, because that is
+now what the map draws.
+
+The cost is 565 KB against 272 KB. Full colour would have been 2.6 MB, which
+is why the ramp is a palette; the file is only fetched when the layer is
+switched on.
+
+Feathering the edges of the quiet pockets as well was tried and dropped. It
+does soften them, but it dims genuinely quiet places - a Copenhagen courtyard
+is quieter than its street for real, and the model says so - and at the radius
+that actually smooths the edge it is also the radius that eats the pocket.
+Crisp there is the honest rendering.

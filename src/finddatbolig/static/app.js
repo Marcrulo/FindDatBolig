@@ -668,17 +668,15 @@ async function loadNoise() {
   L.imageOverlay("data/geo/noise.png", meta.bounds, {
     opacity: 0.62,
     pane: "noise",
-    // Blocky is honest here: the mapping is on a 20 m grid and smoothing it
-    // would draw a precision it does not have.
     className: "noise-overlay",
   }).addTo(noiseLayer);
 
   const legend = document.getElementById("noise-legend");
+  const ramp = meta.legend.map(step => esc(step.colour)).join(", ");
   legend.innerHTML =
+    `<div class="noise-bar" style="--noise-ramp:${ramp}"></div>` +
     `<div class="noise-scale">` +
-    meta.legend.map(step =>
-      `<span class="noise-step" style="--noise-colour:${esc(step.colour)}">${esc(step.label)}</span>`
-    ).join("") +
+    meta.legend.map(step => `<span class="noise-step">${esc(step.label)}</span>`).join("") +
     `</div><p class="noise-note">dB L<sub>den</sub>, the day-evening-night average.
      Major roads and railways are mapped everywhere; ordinary streets only
      inside the larger towns, so away from those a quiet reading means quiet

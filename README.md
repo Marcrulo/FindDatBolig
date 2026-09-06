@@ -68,7 +68,14 @@ nearest motorway and both over 75 dB, because what is outside the window is
 inner-city traffic. About 46% of the homes on the map are at 55 dB or above.
 
 The same data draws as a heat wash under the streets, on its own toggle beside
-the line layers, with a key that appears with it.
+the line layers, with a key that appears with it. The wash is graded rather
+than banded - ten steps between one band and the next, so a band still lands
+on its own colour exactly while the way from one to the next is a gradient
+instead of a wall. Twenty-metre cells of flat colour read as a mosaic, which
+is a worse lie about a quantity that really does vary smoothly across a
+street. The numbers are not smoothed: the grid a home is filtered on keeps
+its edges, and only the picture is graded. The overlay is only fetched when
+the layer is switched on.
 
 Three things to know about reading it. The mapping starts at 55 dB, so a home
 with no contour over it is *below* 55, not unmeasured - and the slider's
