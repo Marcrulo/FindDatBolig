@@ -72,6 +72,30 @@ const tests = {
     // back with every home rather than a silently narrowed set.
     assert.deepStrictEqual(ids("motorway_min=4000"), new Set(["a", "b", "c"]));
   },
+  "the apartment chip covers villa flats too"() {
+    // A villalejlighed is a flat in a converted house. It is an apartment to
+    // anyone shopping for one, so it answers to that chip rather than
+    // standing as a category of its own.
+    const homes = [
+      { case_id: "flat", address_type: "condo" },
+      { case_id: "villa-flat", address_type: "villa apartment" },
+      { case_id: "house", address_type: "villa" },
+    ];
+    const got = query => new Set(
+      app.queryListings(homes, new URLSearchParams(query)).listings.map(l => l.case_id));
+    assert.deepStrictEqual(got("types=condo"), new Set(["flat", "villa-flat"]));
+  },
+  "a house is not a villa flat, however alike the words look"() {
+    // "villa" and "villa apartment" share a prefix and nothing else. Matching
+    // on one would quietly put every flat into the house chip.
+    const homes = [
+      { case_id: "villa-flat", address_type: "villa apartment" },
+      { case_id: "house", address_type: "villa" },
+    ];
+    const got = query => new Set(
+      app.queryListings(homes, new URLSearchParams(query)).listings.map(l => l.case_id));
+    assert.deepStrictEqual(got("types=villa"), new Set(["house"]));
+  },
   "different filters combine as AND"() {
     assert.deepStrictEqual(ids("s_train_max=1000&types=villa"), new Set(["c"]));
   },

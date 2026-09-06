@@ -31,10 +31,30 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
 
 
 // Boligsiden's own type names, in English and short enough for a chip.
-/* Which types get a chip. The rest still show their proper name wherever one
-   turns up in a listing - this is about what is worth offering as a filter,
-   not about what exists. */
-const OFFERED_TYPES = ["villa", "condo", "terraced house", "villa apartment"];
+/* Which types get a chip, and what each chip stands for. The rest still show
+   their proper name wherever one turns up in a listing - this is about what
+   is worth offering as a filter, not about what exists.
+
+   A villalejlighed is a flat in a converted house: an apartment to anyone
+   shopping for one, so it answers to that chip rather than standing as a
+   category of its own. The listing still says "Villa flat", the way an A2020
+   home still says A2020 to its own energy label - the folding is in what you
+   can ask for, not in what you are told.
+
+   Each chip keeps the slug it always had, so older links still mean what they
+   meant. */
+const TYPE_GROUPS = [
+  { value: "villa", covers: ["villa"] },
+  { value: "condo", covers: ["condo", "villa apartment"] },
+  { value: "terraced house", covers: ["terraced house"] },
+];
+
+/* Every type one chip stands for. An unknown value stands for itself, so a
+   link naming a type that is no longer offered still filters on exactly it. */
+function typeCovers(value) {
+  const group = TYPE_GROUPS.find(g => g.value === value);
+  return group ? group.covers : [value];
+}
 
 const TYPE_NAMES = {
   villa: "House",
@@ -270,7 +290,8 @@ function matchesFilters(l, p) {
     // statement as an empty "ids" below, which is a real, deliberate filter
     // for nothing at all - do not "fix" the two to agree.
     const types = p.getAll("types").filter(v => v !== "");
-    if (types.length && !types.includes(l.address_type)) return false;
+    if (types.length
+        && !types.some(t => typeCovers(t).includes(l.address_type))) return false;
   }
 
   /* Energy is filtered by step, not by the exact label: A2010, A2015, A2020
@@ -1093,9 +1114,17 @@ async function init() {
   document.getElementById("brand-sub").textContent =
     `${num(meta.bounds.total)} homes · scraped ${(meta.bounds.updated_at || "").slice(0, 10)}`;
 
-  buildChips("types", meta.types
-    .filter(t => OFFERED_TYPES.includes(t.value))
-    .map(t => ({ value: t.value, label: TYPE_NAMES[t.value] || t.value, count: t.count })));
+  /* One chip per group, counting every type it stands for - an Apartment
+     chip that left the villa flats out of its own total would be counting
+     something other than what it selects. */
+  const typeCounts = Object.fromEntries(meta.types.map(t => [t.value, t.count]));
+  buildChips("types", TYPE_GROUPS
+    .map(g => ({
+      value: g.value,
+      label: TYPE_NAMES[g.value] || g.value,
+      count: g.covers.reduce((n, t) => n + (typeCounts[t] || 0), 0),
+    }))
+    .filter(chip => chip.count > 0));
   buildChips("energy", meta.energy.map(e => ({ value: e, label: e })));
 
   for (const el of document.querySelectorAll("#filters input, #filters select")) {

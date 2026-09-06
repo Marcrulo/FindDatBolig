@@ -132,6 +132,11 @@ A2010, A2015, A2020 and the older A1 are one step here, shown and filtered as
 plain A: the official scale draws them in a single green, so four chips of the
 same colour would be a distinction without a difference.
 
+Villa flats answer to the Apartment chip for the same reason — a
+villalejlighed is a flat in a converted house, which is an apartment to anyone
+shopping for one. The listing still calls it a villa flat; the folding is in
+what you can ask for, not in what you are told.
+
 ## The map
 
 The map covers one rectangle — roughly Koege to Helsingoer, and Roskilde out
