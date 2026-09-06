@@ -143,24 +143,26 @@ The map covers one rectangle — roughly Koege to Helsingoer, and Roskilde out
 into the Oeresund. The scrape reaches wider than that on purpose, so routes are
 not cut at the source, but nothing outside the rectangle is ever served: homes,
 station markers, lines and the counts beside the filters all describe the same
-area. A motorway that runs out of it is cut at the edge rather than drawn off
+area. A line that runs out of it is cut at the edge rather than drawn off
 towards Jutland. The rectangle is `VIEW_BBOX` in `config.py`; widen it and
 everything follows.
 
-Five systems — S-train, Metro, Regional/IC, Letbane and motorways — each have
-one icon toggle. The individual lines keep their own colours once drawn, but
-they arrive and leave together: you either want the S-tog network on the map or
-you do not.
+Four systems — S-train, Metro, Regional/IC and Letbane — each have one icon
+toggle. The individual lines keep their own colours once drawn, but they
+arrive and leave together: you either want the S-tog network on the map or you
+do not. Station markers arrive with them, and have no switch of their own: a
+station belongs to a network, and whether that network is on the map is a
+question already asked. A row of dots for a system whose lines are hidden says
+something is there without saying what stops at it.
 
-Motorways are drawn as roads rather than as a sixth coloured line: a dark
-casing with a paler fill down the middle, the way an atlas draws tarmac, and on
-their own pane underneath the railways so that whichever layer was switched on
-last does not decide what you can see. The O2, O3 and O4 ring roads ride along
-with them on the same toggle, a size down and a shade deeper, because that is
-what they are — the next grade of road, not a different kind of thing. They are
-built as their own layer (`assets/geo/ring.geojson`) rather than added to the
-motorways, because `dist_motorway_m` is measured off the motorway file and a
-ring road through Herlev is not a motorway.
+Motorways are no longer drawn. They were, as roads rather than as a coloured
+line, with the ring roads along for the ride — but the question they were
+answering was where the traffic is, and the noise layer answers that better
+and from measurements. The layers are still built and committed, because
+`dist_motorway_m` is measured off `assets/geo/motorway.geojson` and every
+listing still shows that figure; they are simply not shipped to the site.
+`assets/geo/ring.geojson` now has no reader at all and could go the next time
+`fdb geo` is touched.
 
 The map zooms two levels past the tiles: Esri's canvas stops at z16, so the
 last two are upscaled and blurry, which still beats not being able to see which

@@ -5,6 +5,7 @@ import json
 import pytest
 
 from finddatbolig import build
+from finddatbolig.config import GEO_DIR
 
 # Two homes inside VIEW_BBOX and one far outside it, in Skagen.
 ROWS = [
@@ -97,10 +98,20 @@ def test_a_build_that_quietly_dropped_a_layer_fails(filled, tmp_path):
     """A missing layer is invisible on the map - the toggle is just dead.
     This reads the committed assets/, which is what CI will read too."""
     counts = build.run(filled, tmp_path)
-    for layer in ("s_train", "metro", "regional", "letbane", "motorway",
-                  "ring", "bus", "housing_areas"):
+    for layer in ("s_train", "metro", "regional", "letbane", "bus",
+                  "housing_areas"):
         assert (tmp_path / f"data/geo/{layer}.geojson").exists(), layer
         assert counts["layers"][layer] > 0, f"{layer} clipped away to nothing"
+
+
+def test_the_roads_are_built_but_not_shipped(filled, tmp_path):
+    # dist_motorway_m is measured off assets/geo/motorway.geojson and every
+    # listing still shows that figure, so the layer is still built. Nothing
+    # draws it, so nothing needs it over the wire.
+    assert (GEO_DIR / "motorway.geojson").exists(), "still needed for distances"
+    build.run(filled, tmp_path)
+    for layer in ("motorway", "ring"):
+        assert not (tmp_path / f"data/geo/{layer}.geojson").exists(), layer
 
 
 def test_a_scrape_that_half_failed_is_not_deployed(filled, tmp_path):

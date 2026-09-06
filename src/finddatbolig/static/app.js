@@ -118,11 +118,6 @@ L.control.zoom({ position: "bottomright" }).addTo(map);
 // Distances on this map are the point of it, so it says how long a kilometre is.
 L.control.scale({ position: "bottomleft", imperial: false, maxWidth: 140 }).addTo(map);
 
-/* Roads belong under railways, however the toggles happen to be clicked: a
-   motorway ribbon is wide, and whichever layer went on last should not decide
-   which line you can see. 390 is just below Leaflet's own overlay pane. */
-map.createPane("roads");
-map.getPane("roads").style.zIndex = 390;
 /* The noise wash goes under everything drawn on the map and over the tiles it
    is drawn on: it is the ground the lines run across, not one of the lines. */
 map.createPane("noise");
@@ -162,7 +157,6 @@ const houses = L.markerClusterGroup({
 });
 map.addLayer(houses);
 
-const stationLayer = L.layerGroup().addTo(map);
 const areaLayer = L.layerGroup();
 const noiseLayer = L.layerGroup();
 
@@ -591,81 +585,43 @@ const SYSTEMS = [
   { id: "metro",    label: "Metro",    colour: "#009cd3", icon: "metro" },
   { id: "regional", label: "Regional", colour: "#7a1128", icon: "train" },
   { id: "letbane",  label: "Letbane",  colour: "#00a0af", icon: "tram" },
-  { id: "motorway", label: "Motorway", colour: "#d9a24e", icon: "road" },
 ];
 
-/* Glyphs rather than words, so the five sit in one row and read at a glance. */
+/* Each system's lines and its station markers share one layer group, so they
+   arrive and leave together: a row of dots for a network whose lines are off
+   says a station is there without saying what stops at it. */
+for (const system of SYSTEMS) state.layerGroups[system.id] = L.layerGroup();
+
+/* Glyphs rather than words, so the four sit in one row and read at a glance. */
 const SYSTEM_ICONS = {
   train: '<path d="M10 2c3.9 0 6.4.5 6.4 3v6.6a2.6 2.6 0 0 1-2.6 2.6H6.2a2.6 2.6 0 0 1-2.6-2.6V5c0-2.5 2.5-3 6.4-3M6 5.8v3.4h8V5.8zm.9 5.1a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4m6.2 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4"/><path d="m6 15-1.7 2.8h2.2L8 15zm8 0 1.7 2.8h-2.2L12 15z"/>',
   metro: '<circle cx="10" cy="10" r="7.3" fill="none" stroke="currentColor" stroke-width="2.4"/><rect x="1.8" y="8.7" width="16.4" height="2.6" rx="0.6"/>',
   tram: '<path d="M10 2.2c3.3 0 5.5.6 5.5 2.8v7.6a2.4 2.4 0 0 1-2.4 2.4H6.9a2.4 2.4 0 0 1-2.4-2.4V5c0-2.2 2.2-2.8 5.5-2.8M6.6 5.6v3.6h6.8V5.6zM7.2 11a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4m5.6 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4"/><path d="M9.3 15.4h1.4v3.1H9.3z"/>',
-  road: '<path d="M6.6 2.2h6.8l2.7 15.6h-3.8L11.3 8.4H8.7L7.5 17.8H3.7z"/><path d="M9.4 3h1.2v2.1H9.4zm0 4.4h1.2V10H9.4zm0 4.9h1.2v2.7H9.4z" fill="#171d26"/>',
 };
-
-/* A road is drawn as one: a dark casing with a paler fill through the middle,
-   the way every road atlas draws tarmac. The transit lines are single strokes
-   of saturated colour, so the two read apart at a glance without anyone having
-   to check the legend - which the old orange stroke, one more line among five,
-   did not.
-
-   The ring roads are the same ribbon a size down and a shade deeper, because
-   that is what they are: the next grade of road, not a different kind of
-   thing. Slip roads are thinner again. */
-const ROAD_CASING = "#6b4a1f";
-const MOTORWAY_STYLE = { fill: "#d9a24e", width: 5.6, link: 3 };
-const RING_STYLE = { fill: "#c98b3e", width: 4, link: 2.6 };
-
-function drawRoads(geo, group, road) {
-  const width = f => (f.properties.link ? road.link : road.width);
-  const ribbon = (colour, weight, opacity) => L.geoJSON(geo, {
-    pane: "roads",
-    style: f => ({
-      color: colour,
-      weight: weight(f),
-      opacity,
-      lineCap: "round",
-      lineJoin: "round",
-    }),
-  }).addTo(group);
-
-  ribbon(ROAD_CASING, width, 0.55);
-  ribbon(road.fill, f => width(f) - 2.4, 0.95);
-}
 
 async function loadSystems() {
   const box = document.getElementById("systems");
   if (!box) return;
 
   for (const system of SYSTEMS) {
-    const group = L.layerGroup();
-    state.layerGroups[system.id] = group;
+    const group = state.layerGroups[system.id];
 
     const geo = await fetchJson(`data/geo/${system.id}.geojson`);
     if (geo && geo.features) {
-      if (system.id === "motorway") {
-        drawRoads(geo, group, MOTORWAY_STYLE);
-        // The O2-O4 rings ride along with the motorways: same toggle, because
-        // they answer the same question about where the traffic is.
-        const rings = await fetchJson("data/geo/ring.geojson");
-        if (rings && rings.features) drawRoads(rings, group, RING_STYLE);
-      } else {
-        L.geoJSON(geo, {
-          style: f => ({
-            color: f.properties.colour || system.colour,
-            weight: 4,
-            opacity: 0.9,
-          }),
-        }).addTo(group);
-      }
+      L.geoJSON(geo, {
+        style: f => ({
+          color: f.properties.colour || system.colour,
+          weight: 4,
+          opacity: 0.9,
+        }),
+      }).addTo(group);
     }
 
     const button = document.createElement("button");
     button.className = "system";
     button.style.setProperty("--system-colour", system.colour);
     button.setAttribute("aria-pressed", "false");
-    button.title = system.id === "motorway"
-      ? "Motorways and the O2-O4 ring roads"
-      : system.label;
+    button.title = `${system.label} lines and stations`;
     button.innerHTML =
       `<svg viewBox="0 0 20 20" aria-hidden="true">${SYSTEM_ICONS[system.icon]}</svg>` +
       `<span>${system.label}</span>`;
@@ -722,10 +678,16 @@ async function loadNoise() {
 }
 
 
+/* No toggle of their own: a station belongs to a network, and the question
+   "is this network on the map" already has a control. Marking the platforms
+   of a system whose lines are hidden says something is there without saying
+   what stops at it. */
 async function loadStations() {
   const stations = await fetchJson("data/stations.json");
   if (!stations) return;
   for (const s of stations) {
+    const group = state.layerGroups[s.system];
+    if (!group) continue;   // a system with no toggle has nowhere to draw it
     L.marker([s.lat, s.lon], {
       icon: L.divIcon({
         className: "",
@@ -733,7 +695,7 @@ async function loadStations() {
         iconSize: [9, 9],
       }),
       title: s.name,
-    }).bindTooltip(`${esc(s.name)} (${esc(s.system).replace("_", "-")})`).addTo(stationLayer);
+    }).bindTooltip(`${esc(s.name)} (${esc(s.system).replace("_", "-")})`).addTo(group);
   }
 }
 
@@ -1177,9 +1139,6 @@ async function init() {
   };
   document.getElementById("layer-areas").onchange = e => {
     e.target.checked ? areaLayer.addTo(map) : map.removeLayer(areaLayer);
-  };
-  document.getElementById("layer-stations").onchange = e => {
-    e.target.checked ? stationLayer.addTo(map) : map.removeLayer(stationLayer);
   };
 
   /* Below this width the table is gone and the filters are a sheet over the

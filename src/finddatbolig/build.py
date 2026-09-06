@@ -30,8 +30,11 @@ MIN_TYPE_COUNT = 10
 # market crash.
 MIN_FRACTION_OF_PREVIOUS = 0.5
 
-LAYERS = ["s_train", "metro", "letbane", "regional", "motorway", "ring",
-          "bus", "housing_areas"]
+# What the front end draws. The motorway and ring-road layers are still built
+# and committed - dist_motorway_m is measured off the motorway file, and every
+# listing still shows that figure - but nothing draws them any more, so they
+# are not shipped.
+LAYERS = ["s_train", "metro", "letbane", "regional", "bus", "housing_areas"]
 
 # Every column the front end reads - the list view, the table and the detail
 # panel together. `raw` and `description` are deliberately absent: `raw` is

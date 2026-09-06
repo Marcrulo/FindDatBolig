@@ -109,10 +109,15 @@ const stubFetch = (missing) => async (url) => {
 globalThis.fetch = stubFetch(null);
 
 const source = fs.readFileSync("src/finddatbolig/static/app.js", "utf8");
+/* The bindings the checks below need to read. Everything else about the app
+   is exercised by running it, not by reaching into it. */
 const run = () =>
   new Function(
-    `return (async () => { ${source.replace(/\ninit\(\);\s*$/, "")}\n await init(); })()`
+    `return (async () => { ${source.replace(/\ninit\(\);\s*$/, "")}` +
+    `\n await init(); return { SYSTEMS }; })()`
   )();
+
+let exported = { SYSTEMS: [] };
 
 let failed = 0;
 function report(name, fn) {
@@ -121,7 +126,7 @@ function report(name, fn) {
 }
 
 try {
-  await run();
+  exported = await run();
   console.log("ok   init() runs to completion");
 } catch (e) {
   failed++;
@@ -149,13 +154,29 @@ const checks = {
   },
   "it builds one toggle per transit system"() {
     const buttons = appended.filter((n) => n.tagName === "BUTTON");
-    assert.ok(buttons.length >= 5,
-      `expected at least 5 system toggles, built ${buttons.length}`);
+    assert.ok(buttons.length >= 4,
+      `expected at least 4 system toggles, built ${buttons.length}`);
   },
   "it loads every system layer"() {
-    for (const layer of ["s_train", "metro", "regional", "letbane", "motorway"]) {
+    for (const layer of ["s_train", "metro", "regional", "letbane"]) {
       assert.ok(asked.includes(`data/geo/${layer}.geojson`), `never fetched ${layer}`);
     }
+  },
+  "the roads are not among the map filters"() {
+    // Where the traffic is has a better answer than a motorway ribbon now,
+    // and nothing else asked for these files.
+    for (const gone of ["data/geo/motorway.geojson", "data/geo/ring.geojson"]) {
+      assert.ok(!asked.includes(gone), `still fetching ${gone}`);
+    }
+  },
+  "every station has a system it can ride onto the map with"() {
+    // Station markers arrive with the lines of their own system now, so a
+    // station whose system has no toggle would never be drawn at all.
+    const stations = JSON.parse(fs.readFileSync("assets/stations.json", "utf8"));
+    const systems = new Set(exported.SYSTEMS.map((s) => s.id));
+    const orphans = [...new Set(stations.map((s) => s.system))]
+      .filter((s) => !systems.has(s));
+    assert.deepStrictEqual(orphans, [], `no toggle for ${orphans}`);
   },
 
   /* Below 860px the table's own buttons are gone, so a window that becomes
