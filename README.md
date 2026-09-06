@@ -38,7 +38,7 @@ is rate-limiting you; everything else will have built anyway, and
 
 Price, price per m², living area, lot size, rooms, year built, energy label,
 monthly expense, days on market, price drops, property type, municipality,
-and free text over address and headline.
+traffic noise, and free text over address and headline.
 
 On top of that, every listing carries a precomputed straight-line distance to
 the nearest S-train, Metro, Letbane and regional/IC station, and to the nearest
@@ -54,6 +54,36 @@ links keep their meaning; the app folds them into the single slider on load.
 The motorway slider runs the other way round to the rest: it sets a *minimum*
 distance, because a motorway is something to be far from. The measurement is
 to the road itself, not to a junction, so it tracks noise rather than access.
+
+## Noise
+
+Distance to a motorway is a guess at how loud a place is. The noise slider is
+the measurement: every home carries the dB Lden band it stands in, from
+Miljøstyrelsen's 2022 national mapping - road, rail and Metro/Letbane
+together, whichever is loudest where the house is.
+
+It says things the motorway distance cannot. The loudest homes on the map are
+in Bredgade and Store Kongensgade, both nearly four kilometres from the
+nearest motorway and both over 75 dB, because what is outside the window is
+inner-city traffic. About 40% of the homes on the map are at 55 dB or above.
+
+The same data draws as a heat wash under the streets, on its own toggle beside
+the line layers, with a key that appears with it.
+
+Two things to know about reading it. The mapping starts at 55 dB, so a home
+with no contour over it is *below* 55, not unmeasured - and the slider's
+quietest step is exactly that group. And the coverage is not uniform: major
+roads and railways are mapped over the whole country, but ordinary streets
+only inside the larger towns. Around Roskilde, Hillerød or Helsingør a quiet
+reading means quiet from the roads and railways that were measured, which is
+less than it means in Brøndby.
+
+`uv run fdb noise` rebuilds it. Like `fdb geo` it is a hand-run step whose
+output is committed, and never runs in CI: the responses are cached under
+`data/noise-cache/`, so changing a colour re-renders without asking
+Miljøstyrelsen's servers for anything. It is the one step needing a dependency
+outside the standard library beyond httpx - `uv sync --extra noise` for
+Pillow, to read the PNGs the service sends back.
 
 ## Working through the results
 
@@ -126,6 +156,14 @@ nearest-first.
 - **Motorways**: OpenStreetMap via Overpass (ODbL). This is the one fragile
   call — Overpass throttles by IP — so responses are cached to disk and a
   failure here leaves the transit layers intact.
+- **Noise**: Miljøstyrelsen's national noise mapping for 2022, computed with
+  the Danish Nord2000 method at 1.5 m — the same source behind the noise
+  overlay on Boliga's property pages, and the variant whose numbers can be
+  held against the Danish limit values rather than the 4 m one used for EU
+  reporting. Served as WMS tiles from MiljøGIS; the layer catalogue is
+  undocumented and is read out of the map's own profile API, which
+  `noise.py` records. Airport noise is left out, because for 2022 it exists
+  only in the 4 m form.
 
 ## Layout
 
@@ -134,6 +172,8 @@ nearest-first.
 | `src/finddatbolig/ingest.py` | Boligsiden scraper and the case → row mapping |
 | `src/finddatbolig/gtfs.py` | Transit layers and stations, from the GTFS feed |
 | `src/finddatbolig/geo.py` | The motorway layer, from OpenStreetMap |
+| `src/finddatbolig/noise.py` | The noise grid and overlay, from MiljøGIS |
+| `src/finddatbolig/utm.py` | WGS84 to UTM32 and web mercator, for the noise grid |
 | `src/finddatbolig/distances.py` | Transit proximity, precomputed at ingest time |
 | `src/finddatbolig/build.py` | Assembles `site/` — every payload as a static file |
 | `src/finddatbolig/static/` | The front end, which is the whole application |

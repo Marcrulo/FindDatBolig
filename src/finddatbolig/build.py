@@ -13,7 +13,7 @@ import shutil
 import sqlite3
 from pathlib import Path
 
-from . import clip
+from . import clip, noise
 from .config import GEO_DIR, STATIONS_PATH, VIEW_BBOX
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -49,7 +49,7 @@ LIST_COLUMNS = [
     "net_mortgage", "latest_valuation", "council_tax_pct",
     "dist_s_train_m", "nearest_s_train", "dist_metro_m", "nearest_metro",
     "dist_letbane_m", "nearest_letbane", "dist_regional_m", "nearest_regional",
-    "dist_motorway_m",
+    "dist_motorway_m", "noise_db",
 ]
 
 
@@ -188,6 +188,15 @@ def run(
         )
         _write(out / f"data/geo/{layer}.geojson", collection)
         written[layer] = len(collection["features"])
+
+    # The noise overlay is already an image of exactly the view box, so it is
+    # copied rather than clipped. Absent if `fdb noise` has never been run in
+    # this checkout, which leaves a working site without the wash.
+    for source in (noise.OVERLAY_PATH, noise.META_PATH):
+        if source.exists():
+            (out / "data/geo").mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, out / "data/geo" / source.name)
+            written["noise"] = True
 
     return {
         "listings": len(homes),

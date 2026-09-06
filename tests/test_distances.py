@@ -98,3 +98,41 @@ def test_a_missing_stations_file_is_not_a_crash(tmp_path):
     assert load_stations(tmp_path / "nope.json") == {
         "s_train": [], "metro": [], "letbane": [], "regional": [],
     }
+
+
+def test_a_listing_is_given_the_noise_band_it_stands_in(conn, tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    from finddatbolig import distances, noise
+
+    # A 20 km grid hung off the view box's north-west corner, with 65-70 dB
+    # in the cell Copenhagen City Hall falls in and nothing anywhere else.
+    bands = Image.new("L", (4, 4))
+    bands.putdata([0] * 10 + [3] + [0] * 5)      # column 2, row 2
+    grid_path = tmp_path / "noise.grid"
+    noise.write_grid(grid_path, bands,
+                     origin=(683669.368, 6219099.266), resolution=20_000.0)
+
+    conn.executemany(
+        "INSERT INTO listings (case_id, lat, lon) VALUES (?, ?, ?)",
+        [("city-hall", 55.6759, 12.5683), ("roskilde", 55.6415, 12.0803)],
+    )
+    distances.update_all(conn, noise_path=grid_path)
+
+    noise_by_id = dict(conn.execute("SELECT case_id, noise_db FROM listings"))
+    assert noise_by_id["city-hall"] == 70
+    # Nothing drawn is below the 55 dB the mapping starts at, not unknown.
+    assert noise_by_id["roskilde"] == 55
+
+
+def test_the_noise_column_is_left_alone_when_the_grid_is_missing(conn, tmp_path):
+    from finddatbolig import distances
+
+    conn.execute(
+        "INSERT INTO listings (case_id, lat, lon, noise_db) "
+        "VALUES ('a', 55.6759, 12.5683, 70)"
+    )
+    # `fdb noise` has never been run here, or the asset did not ship. A
+    # rescrape should not quietly wipe what is already known.
+    distances.update_all(conn, noise_path=tmp_path / "absent.grid")
+
+    assert conn.execute("SELECT noise_db FROM listings").fetchone()[0] == 70

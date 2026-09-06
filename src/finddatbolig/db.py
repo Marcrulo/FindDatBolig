@@ -6,6 +6,7 @@ upserts into it; the web app only ever reads from it.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -13,7 +14,7 @@ from pathlib import Path
 
 from .config import DB_PATH
 
-SCHEMA = """
+TABLE = """
 CREATE TABLE IF NOT EXISTS listings (
     case_id             TEXT PRIMARY KEY,
     -- identity and links
@@ -71,18 +72,49 @@ CREATE TABLE IF NOT EXISTS listings (
     dist_regional_m     INTEGER,
     nearest_regional    TEXT,
     dist_motorway_m     INTEGER,
+    -- derived noise exposure, filled in by distances.py from the noise grid:
+    -- the top of the dB Lden band the home stands in, 55 for below the 55 dB
+    -- the national mapping starts at
+    noise_db            INTEGER,
     -- bookkeeping
     first_seen_at       TEXT,
     last_seen_at        TEXT,
     raw                 TEXT
 );
+"""
 
+# Separate from the table because an existing database has to grow its columns
+# before an index can be built over one of them.
+INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_listings_price ON listings(price);
 CREATE INDEX IF NOT EXISTS idx_listings_area ON listings(housing_area);
 CREATE INDEX IF NOT EXISTS idx_listings_muni ON listings(municipality_slug);
 CREATE INDEX IF NOT EXISTS idx_listings_type ON listings(address_type);
 CREATE INDEX IF NOT EXISTS idx_listings_seen ON listings(last_seen_at);
 """
+
+# What a database built from scratch gets in one go.
+SCHEMA = TABLE + INDEXES
+
+
+def _add_missing_columns(conn: sqlite3.Connection) -> None:
+    """Bring an existing `listings` up to the schema above.
+
+    `CREATE TABLE IF NOT EXISTS` leaves a table that already exists alone, so
+    a column added here would otherwise only reach a database built from
+    scratch - and rescraping seven thousand listings to gain one derived
+    number is not a migration strategy. Columns are only ever added, never
+    dropped or retyped, which is the whole of what ALTER TABLE promises.
+    """
+    have = {row[1] for row in conn.execute("PRAGMA table_info(listings)")}
+    for line in TABLE.splitlines():
+        # Only the column definitions: an indented name and a type, which is
+        # neither the CREATE line, nor a comment, nor the closing bracket.
+        match = re.match(r"\s+([a-z_]+)\s+(TEXT|INTEGER|REAL)\b", line)
+        if match and match[1] not in have:
+            conn.execute(
+                f"ALTER TABLE listings ADD COLUMN {match[1]} {match[2]}"
+            )
 
 
 def connect(path: Path | str = DB_PATH) -> sqlite3.Connection:
@@ -91,7 +123,9 @@ def connect(path: Path | str = DB_PATH) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA)
+    conn.executescript(TABLE)
+    _add_missing_columns(conn)
+    conn.executescript(INDEXES)
     return conn
 
 

@@ -81,6 +81,16 @@
     </section>
 
     <section class="group">
+      <h2 class="eyebrow">Traffic noise</h2>
+      <!-- Five bands are mapped and no more, so the slider counts bands and
+           the label says what each one means in dB. -->
+      <div class="slider">
+        <label for="noise_max">Noise at most <output id="noise_max_out">any</output></label>
+        <input type="range" id="noise_max" min="0" max="5" step="1" value="0">
+      </div>
+    </section>
+
+    <section class="group">
       <h2 class="eyebrow">Property type</h2>
       <div id="types" class="chips"></div>
     </section>
@@ -133,6 +143,8 @@
     <div class="systems" id="systems"></div>
     <label class="check layer-check"><input type="checkbox" id="layer-stations" checked> Station markers</label>
     <label class="check layer-check"><input type="checkbox" id="layer-areas"> Designated housing areas</label>
+    <label class="check layer-check"><input type="checkbox" id="layer-noise"> Traffic noise</label>
+    <div id="noise-legend" class="noise-legend" hidden></div>
     <div id="bus-result" class="bus-result" hidden></div>
   </div>
 
@@ -151,6 +163,7 @@
       <option value="year_built:desc">Newest built</option>
       <option value="days_on_market">Newest listed</option>
       <option value="dist_s_train_m">Closest to S-train</option>
+      <option value="noise_db">Quietest first</option>
     </select>
   </div>
 

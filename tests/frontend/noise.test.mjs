@@ -1,0 +1,82 @@
+/* The noise filter.
+ *
+ * Only five bands exist, so the slider steps through bands while the URL
+ * carries dB - which means the two representations have to agree, and that is
+ * most of what these check.
+ */
+import assert from "assert";
+import { loadApp, dom } from "./harness.mjs";
+
+const app = loadApp(["matchesFilters", "queryListings", "params",
+                     "restoreFromUrl", "NOISE_DB", "SORTABLE_KEYS"]);
+
+/* One home per band, plus one the grid never covered. */
+const HOMES = [
+  { case_id: "quiet", noise_db: 55 },
+  { case_id: "55-60", noise_db: 60 },
+  { case_id: "60-65", noise_db: 65 },
+  { case_id: "65-70", noise_db: 70 },
+  { case_id: "70-75", noise_db: 75 },
+  { case_id: "loud", noise_db: 80 },
+  { case_id: "unmeasured", noise_db: null },
+];
+
+const ids = query => new Set(
+  app.queryListings(HOMES, new URLSearchParams(query)).listings.map(l => l.case_id));
+
+const tests = {
+  "no noise filter keeps every home"() {
+    assert.strictEqual(ids("").size, HOMES.length);
+  },
+
+  "a ceiling keeps the bands at or under it"() {
+    // noise_db is the top of the band, so "at most 60" is below-55 and 55-60
+    // and nothing else. Lower bounds would have let 60-65 through here.
+    assert.deepStrictEqual(ids("noise_max=60"), new Set(["quiet", "55-60"]));
+  },
+
+  "the quietest step keeps only what the mapping never drew"() {
+    assert.deepStrictEqual(ids("noise_max=55"), new Set(["quiet"]));
+  },
+
+  "the loudest step keeps everything that has a value"() {
+    assert.deepStrictEqual(
+      ids("noise_max=75"),
+      new Set(["quiet", "55-60", "60-65", "65-70", "70-75"]));
+  },
+
+  "a home with no noise value is dropped like any other missing column"() {
+    // The same rule the lot-size and price filters follow: a missing value
+    // matches no range. Every home inside the view box has one.
+    assert.ok(!ids("noise_max=75").has("unmeasured"));
+  },
+
+  "the slider steps through bands and the url carries dB"() {
+    dom("noise_max").value = "2";
+    assert.strictEqual(app.params().get("noise_max"), "60");
+  },
+
+  "the slider at rest sets no filter at all"() {
+    dom("noise_max").value = "0";
+    assert.strictEqual(app.params().get("noise_max"), null);
+  },
+
+  "a shared link in dB comes back as the right slider step"() {
+    globalThis.location = { search: "?noise_max=70" };
+    dom("noise_max").value = "0";
+    app.restoreFromUrl();
+    assert.strictEqual(dom("noise_max").value, "4");
+    assert.strictEqual(app.NOISE_DB[4], 70);
+  },
+
+  "noise is sortable"() {
+    assert.ok(app.SORTABLE_KEYS.has("noise_db"));
+  },
+};
+
+let failed = 0;
+for (const [name, fn] of Object.entries(tests)) {
+  try { fn(); console.log(`ok   ${name}`); }
+  catch (e) { failed++; console.log(`FAIL ${name}\n     ${e.message}`); }
+}
+process.exit(failed ? 1 : 0);

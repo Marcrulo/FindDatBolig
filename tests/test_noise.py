@@ -1,0 +1,221 @@
+"""Turning Miljoestyrelsen's noise renders into a grid we can filter on."""
+
+import pytest
+
+from finddatbolig import noise
+from finddatbolig.config import VIEW_BBOX
+from finddatbolig.utm import to_mercator, to_utm32
+
+Image = pytest.importorskip("PIL.Image")
+
+
+def rgba(pixels):
+    """A 1-pixel-tall RGBA image from a list of (r, g, b, a)."""
+    img = Image.new("RGBA", (len(pixels), 1))
+    img.putdata(pixels)
+    return img
+
+
+def test_the_bands_run_quietest_to_loudest():
+    # Blue is the loudest band, not the quietest: a transect across a
+    # motorway reads yellow, orange, red, purple and then blue in the middle,
+    # over the road itself. Reading it the usual way inverts the whole scale.
+    assert noise.BAND_COLOURS == (
+        (254, 254, 0), (254, 151, 0), (254, 48, 0), (151, 48, 202), (0, 101, 254)
+    )
+    assert noise.DB_UPPER == (55, 60, 65, 70, 75, 80)
+
+
+def test_each_legend_colour_becomes_its_own_band():
+    img = rgba([(*c, 179) for c in noise.BAND_COLOURS])
+    assert list(noise.classify(img).get_flattened_data()) == [1, 2, 3, 4, 5]
+
+
+def test_a_transparent_pixel_is_the_quiet_band():
+    # Nothing was drawn there, which means below the 55 dB the mapping starts
+    # at - band 0 - and not "unknown".
+    img = rgba([(0, 0, 0, 0), (254, 254, 0, 0)])
+    assert list(noise.classify(img).get_flattened_data()) == [0, 0]
+
+
+def test_an_antialiased_fringe_takes_the_nearest_band():
+    # The renders are flat colour with a one-pixel blend along each boundary.
+    img = rgba([(253, 253, 0, 179), (254, 200, 0, 179), (150, 50, 200, 170)])
+    assert list(noise.classify(img).get_flattened_data()) == [1, 2, 4]
+
+
+def test_overlapping_sources_keep_the_loudest():
+    # Noise does not average: a home between a motorway and a railway hears
+    # the motorway.
+    quiet = noise.classify(rgba([(254, 254, 0, 179), (0, 0, 0, 0)]))
+    loud = noise.classify(rgba([(254, 48, 0, 179), (254, 254, 0, 179)]))
+    assert list(noise.loudest([quiet, loud]).get_flattened_data()) == [3, 1]
+
+
+# The grid is indexed straight in UTM32, which is the projection the source
+# renders in - so nothing a listing is filtered on has been reprojected.
+# These corners and points are PROJ's, the same ones tests/test_utm.py pins.
+GRID_ORIGIN = (683669.368, 6219099.266)      # the view box's north-west corner
+CELL = 20_000.0                              # 20 km, so a 4x4 grid covers it
+
+
+def a_grid(tmp_path, cells):
+    """A 4x4 grid over the view box, from {(col, row): band}."""
+    img = Image.new("L", (4, 4))
+    img.putdata([cells.get((c, r), 0) for r in range(4) for c in range(4)])
+    path = tmp_path / "noise.grid"
+    noise.write_grid(path, img, origin=GRID_ORIGIN, resolution=CELL)
+    return noise.NoiseGrid.load(path)
+
+
+def test_a_listing_reads_the_cell_it_stands_in(tmp_path):
+    # Copenhagen City Hall is at E=724353, N=6175782, which is column 2 and
+    # row 2 of a 20 km grid hung off the north-west corner; Roskilde is at
+    # E=693852, N=6170484, one column west of it.
+    grid = a_grid(tmp_path, {(2, 2): 5, (0, 2): 2})
+    assert grid.band_at(55.6759, 12.5683) == 5
+    assert grid.band_at(55.6415, 12.0803) == 2
+
+
+def test_a_cell_nothing_was_drawn_in_is_the_quiet_band(tmp_path):
+    grid = a_grid(tmp_path, {(2, 2): 5})
+    assert grid.band_at(55.6415, 12.0803) == 0
+
+
+def test_a_point_off_the_grid_is_quiet_rather_than_an_error(tmp_path):
+    # The grid covers the view box; the scrape reaches wider than that.
+    grid = a_grid(tmp_path, {(2, 2): 5})
+    assert grid.band_at(48.85, 2.35) == 0
+
+
+def test_a_band_reads_back_as_the_top_of_its_range(tmp_path):
+    grid = a_grid(tmp_path, {(2, 2): 5, (0, 2): 2})
+    assert grid.db_at(55.6759, 12.5683) == 80      # over 75
+    assert grid.db_at(55.6415, 12.0803) == 65      # 60-65
+    assert grid.db_at(48.85, 2.35) == 55           # below 55
+
+
+def test_the_grid_survives_the_round_trip(tmp_path):
+    cells = {(0, 0): 1, (3, 3): 5, (1, 2): 3}
+    grid = a_grid(tmp_path, cells)
+    assert grid.width == 4 and grid.height == 4
+    assert grid.resolution == CELL
+    assert [grid.band(c, r) for c in range(4) for r in range(4)] == [
+        cells.get((c, r), 0) for c in range(4) for r in range(4)
+    ]
+
+
+# ---------- the picture the map draws ----------
+
+def blocky_grid(resolution=500.0, block=40):
+    """A UTM grid of 20 km blocks, each a different band.
+
+    Big blocks on purpose: a point well inside one still reads the same band
+    after the resampling, so the test catches a flip, a transpose or a real
+    offset without failing on the pixel of slop any resampling has.
+    """
+    width = int((737129.420 - GRID_ORIGIN[0]) / resolution) + 1
+    height = int((GRID_ORIGIN[1] - 6148825.949) / resolution) + 1
+    img = Image.new("L", (width, height))
+    img.putdata([
+        1 + ((c // block) + (r // block)) % 5
+        for r in range(height) for c in range(width)
+    ])
+    return img
+
+
+def overlay_band(overlay, lat, lon):
+    """The band the overlay shows at a point, read the way Leaflet reads it.
+
+    An image overlay is stretched linearly between two corners of the map, and
+    the map is web mercator - so this is what the browser will draw there.
+    """
+    south, west, north, east = VIEW_BBOX
+    x0, y0 = to_mercator(south, west)
+    x1, y1 = to_mercator(north, east)
+    x, y = to_mercator(lat, lon)
+    col = int((x - x0) / (x1 - x0) * overlay.width)
+    row = int((y1 - y) / (y1 - y0) * overlay.height)
+    return overlay.getpixel((col, row))
+
+
+PLACES = [
+    ("Copenhagen City Hall", 55.6759, 12.5683),
+    ("Roskilde", 55.6415, 12.0803),
+    ("Helsingoer", 56.0361, 12.6118),
+    ("Koege", 55.4581, 12.1823),
+]
+
+
+@pytest.mark.parametrize("name,lat,lon", PLACES)
+def test_the_overlay_shows_at_a_point_what_the_grid_holds_there(
+    tmp_path, name, lat, lon
+):
+    # The grid is UTM and the map is mercator, and the two are rotated about
+    # three degrees apart over Zealand - enough that pasting one into the
+    # other unresampled would put the contours in the wrong street.
+    bands = blocky_grid()
+    noise.write_grid(tmp_path / "noise.grid", bands,
+                     origin=GRID_ORIGIN, resolution=500.0)
+    grid = noise.NoiseGrid.load(tmp_path / "noise.grid")
+
+    overlay = noise.render_overlay(bands, origin=GRID_ORIGIN, resolution=500.0)
+
+    assert overlay_band(overlay, lat, lon) == grid.band_at(lat, lon)
+
+
+def test_the_overlay_covers_the_view_box_and_nothing_else():
+    overlay = noise.render_overlay(blocky_grid(), origin=GRID_ORIGIN,
+                                   resolution=500.0)
+    assert noise.overlay_bounds() == [[VIEW_BBOX[0], VIEW_BBOX[1]],
+                                      [VIEW_BBOX[2], VIEW_BBOX[3]]]
+    # Roughly 20 m on the ground per pixel, which is the grid's own detail.
+    assert overlay.width == pytest.approx(2500, rel=0.05)
+    assert overlay.height == pytest.approx(3390, rel=0.05)
+
+
+def test_the_saved_overlay_carries_the_display_palette(tmp_path):
+    # Miljoestyrelsen's own yellow-to-blue is not a sequential scale and its
+    # yellow is the colour the buses and motorways are already drawn in, so
+    # the picture is repainted on the way out.
+    bands = Image.new("L", (3, 1))
+    bands.putdata([0, 1, 5])
+    noise.save_overlay(tmp_path / "noise.png", bands)
+
+    saved = Image.open(tmp_path / "noise.png").convert("RGBA")
+    assert saved.getpixel((0, 0))[3] == 0, "nothing drawn must stay clear"
+    assert saved.getpixel((1, 0))[:3] == noise.DISPLAY_COLOURS[0]
+    assert saved.getpixel((2, 0))[:3] == noise.DISPLAY_COLOURS[4]
+
+
+def test_the_legend_names_every_band_it_draws():
+    legend = noise.legend()
+    assert [step["db"] for step in legend] == [60, 65, 70, 75, 80]
+    assert [step["label"] for step in legend] == [
+        "55-60", "60-65", "65-70", "70-75", "over 75"
+    ]
+    assert len(legend) == len(noise.DISPLAY_COLOURS)
+    assert all(step["colour"].startswith("#") for step in legend)
+
+
+def test_the_grid_is_hung_off_all_four_corners_of_the_view_box():
+    # UTM is not aligned with the meridians, so the view box is a quadrilateral
+    # in it, not a rectangle: its north-west corner sits nearly 3 km west of
+    # its south-west one. Projecting only two opposite corners would cut the
+    # top-left of the map off the grid entirely.
+    origin, width, height = noise.utm_extent(VIEW_BBOX, noise.RESOLUTION_M)
+
+    assert origin[0] == pytest.approx(683669.368, abs=0.01)   # north-west
+    assert origin[1] == pytest.approx(6219099.266, abs=0.01)  # north-east
+    assert width == 2674
+    assert height == 3514
+
+
+def test_every_corner_of_the_view_box_lands_inside_the_grid():
+    origin, width, height = noise.utm_extent(VIEW_BBOX, noise.RESOLUTION_M)
+    south, west, north, east = VIEW_BBOX
+    for lat in (south, north):
+        for lon in (west, east):
+            e, n = to_utm32(lat, lon)
+            assert 0 <= (e - origin[0]) / noise.RESOLUTION_M <= width
+            assert 0 <= (origin[1] - n) / noise.RESOLUTION_M <= height

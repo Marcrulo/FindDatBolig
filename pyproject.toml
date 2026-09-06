@@ -11,6 +11,12 @@ dependencies = [
     "httpx>=0.28.1",
 ]
 
+[project.optional-dependencies]
+# Only `fdb noise` needs this, and only to read the renders MiljoeGIS sends
+# back. Nothing on the weekly build's path imports it: the grid it writes is
+# bytes behind zlib, and the overlay is copied rather than opened.
+noise = ["pillow>=10"]
+
 [project.scripts]
 fdb = "finddatbolig.cli:main"
 
@@ -21,5 +27,6 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "httpx>=0.28.1",
+    "pillow>=10",
     "pytest>=9.1.1",
 ]

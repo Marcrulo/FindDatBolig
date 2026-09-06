@@ -12,6 +12,12 @@ const asNumber = n => {
 const kr = n => asNumber(n) == null ? "—" : asNumber(n).toLocaleString("da-DK") + " kr";
 const num = n => asNumber(n) == null ? "—" : asNumber(n).toLocaleString("da-DK");
 const metres = m => m == null ? "—" : m >= 1000 ? (m / 1000).toFixed(1) + " km" : m + " m";
+/* noise_db holds the top of a band, so 65 means the 60-65 one. The two ends
+   of the scale are open: the national mapping draws nothing below 55 dB and
+   stops naming bands above 75. */
+const noiseBand = db =>
+  db == null ? "—" : db === 55 ? "under 55" : db === 80 ? "over 75" : (db - 5) + "–" + db;
+const noiseLabel = db => db == null ? "—" : noiseBand(db) + " dB";
 // 80 metres a minute is the usual planning figure for walking.
 const walk = m => m == null ? "" : Math.max(1, Math.round(m / 80)) + " min walk";
 
@@ -92,6 +98,10 @@ L.control.scale({ position: "bottomleft", imperial: false, maxWidth: 140 }).addT
    which line you can see. 390 is just below Leaflet's own overlay pane. */
 map.createPane("roads");
 map.getPane("roads").style.zIndex = 390;
+/* The noise wash goes under everything drawn on the map and over the tiles it
+   is drawn on: it is the ground the lines run across, not one of the lines. */
+map.createPane("noise");
+map.getPane("noise").style.zIndex = 350;
 // A muted base, so the line colours and markers are the only strong colour on
 // screen. Esri's grey canvas needs no API key; CARTO's tiles now do.
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas";
@@ -129,6 +139,7 @@ map.addLayer(houses);
 
 const stationLayer = L.layerGroup().addTo(map);
 const areaLayer = L.layerGroup();
+const noiseLayer = L.layerGroup();
 
 /* The four official lists, least to most severe. One hue, deepening, so the
    ordering reads without a legend. Purple keeps them clear of every transit
@@ -190,7 +201,18 @@ const RANGE_FILTERS = [
   /* The motorway slider runs the other way round to everything else: it sets
      a minimum, because a motorway is a thing to be far from. */
   ["motorway_min", "dist_motorway_m", 1],
+  /* Noise is a ceiling again. noise_db holds the top of the band a home
+     stands in, so "at most 60" is the below-55 group and the 55-60 group and
+     nothing else; holding the bottom of the band would let 60-65 through. */
+  ["noise_max", "noise_db", -1],
 ];
+
+/* The national mapping draws five bands and no more, so the slider steps
+   through them rather than through dB: every position it can stop at is one
+   the data can answer, and there is no dead stretch to drag across. Position
+   0 is "any", the way every other slider here reads it. The URL still carries
+   dB, because that is what a shared link should say. */
+const NOISE_DB = [0, 55, 60, 65, 70, 75];
 
 const TRANSIT_COLUMNS = [
   ["dist_s_train_m", "s_train_max"],
@@ -208,7 +230,7 @@ const BOOLEAN_FILTERS = [["balcony", "has_balcony"], ["elevator", "has_elevator"
 const SORTABLE_KEYS = new Set([
   "price", "price_per_area", "housing_area", "lot_area", "rooms", "year_built",
   "days_on_market", "monthly_expense", "dist_s_train_m", "dist_metro_m",
-  "dist_letbane_m", "dist_regional_m", "dist_motorway_m",
+  "dist_letbane_m", "dist_regional_m", "dist_motorway_m", "noise_db",
 ]);
 
 function matchesFilters(l, p) {
@@ -311,6 +333,9 @@ function params() {
     const v = +document.getElementById(id).value;
     if (v > 0) p.set(id, v);           // 0 on the slider means "no limit"
   }
+
+  const noise = NOISE_DB[+document.getElementById("noise_max").value];
+  if (noise) p.set("noise_max", noise);
 
   for (const id of ["price_drop"]) {
     if (document.getElementById(id).checked) p.set(id, "true");
@@ -418,6 +443,7 @@ const FILTER_LABELS = [
   { keys: ["dom_min", "dom_max"], label: "Days listed", fmt: range },
   { keys: ["transit_max"], label: "Public transport", fmt: a => "≤ " + metres(a) },
   { keys: ["motorway_min"], label: "From motorway", fmt: a => "≥ " + metres(a) },
+  { keys: ["noise_max"], label: "Noise", fmt: a => "≤ " + a + " dB" },
   { keys: ["types"], label: "Type", fmt: (...v) => v.map(t => TYPE_NAMES[t] || t).join(", ") },
   { keys: ["energy"], label: "Energy", fmt: (...v) => v.join(", ") },
   { keys: ["municipalities"], label: "Area", fmt: (...v) => v.length + " selected" },
@@ -628,6 +654,36 @@ async function loadSystems() {
     });
     box.appendChild(button);
   }
+}
+
+
+/* Miljoestyrelsen's national mapping, as one image of exactly the view box.
+   An image rather than polygons because that is all the source will part
+   with - and because five flat bands over a whole region compress to less
+   than the outlines of them would. */
+async function loadNoise() {
+  const meta = await fetchJson("data/geo/noise.json");
+  if (!meta || !meta.bounds) return;
+
+  L.imageOverlay("data/geo/noise.png", meta.bounds, {
+    opacity: 0.62,
+    pane: "noise",
+    // Blocky is honest here: the mapping is on a 20 m grid and smoothing it
+    // would draw a precision it does not have.
+    className: "noise-overlay",
+  }).addTo(noiseLayer);
+
+  const legend = document.getElementById("noise-legend");
+  legend.innerHTML =
+    `<div class="noise-scale">` +
+    meta.legend.map(step =>
+      `<span class="noise-step" style="--noise-colour:${esc(step.colour)}">${esc(step.label)}</span>`
+    ).join("") +
+    `</div><p class="noise-note">dB L<sub>den</sub>, the day-evening-night average.
+     Major roads and railways are mapped everywhere; ordinary streets only
+     inside the larger towns, so away from those a quiet reading means quiet
+     from the roads and railways that were measured.</p>
+     <p class="noise-note">${esc(meta.attribution)}</p>`;
 }
 
 
@@ -906,6 +962,7 @@ function showDetail(caseId) {
         <div><dt>Public valuation</dt><dd>${num(l.latest_valuation)} kr</dd></div>
         <div><dt>Council tax</dt><dd>${esc(l.council_tax_pct ?? "—")} %</dd></div>
         <div><dt>To motorway</dt><dd>${metres(l.dist_motorway_m)}</dd></div>
+        <div><dt>Traffic noise</dt><dd title="dB Lden from the 2022 national mapping: road, rail and Metro/Letbane, whichever is loudest here">${noiseLabel(l.noise_db)}</dd></div>
       </dl>
 
       <h2 class="eyebrow">Nearest transit</h2>
@@ -946,6 +1003,7 @@ const COLUMNS = [
   ["dist_metro_m", "Metro", true, metres],
   ["dist_letbane_m", "Letbane", true, metres],
   ["dist_regional_m", "Regional", true, metres],
+  ["noise_db", "Noise", true, noiseBand],
   ["days_on_market", "Days", true, num],
 ];
 
@@ -1061,6 +1119,17 @@ async function init() {
     sync();
   }
 
+  {
+    const input = document.getElementById("noise_max");
+    const out = document.getElementById("noise_max_out");
+    const sync = () => {
+      const db = NOISE_DB[+input.value];
+      out.textContent = db ? "≤ " + db + " dB" : "any";
+    };
+    input.addEventListener("input", sync);
+    sync();
+  }
+
   document.getElementById("reset").onclick = () => {
     document.querySelectorAll("#filters input").forEach(i => {
       if (i.type === "checkbox") i.checked = false;
@@ -1076,6 +1145,10 @@ async function init() {
   document.getElementById("sort").addEventListener("change", load);
 
 
+  document.getElementById("layer-noise").onchange = e => {
+    e.target.checked ? noiseLayer.addTo(map) : map.removeLayer(noiseLayer);
+    document.getElementById("noise-legend").hidden = !e.target.checked;
+  };
   document.getElementById("layer-areas").onchange = e => {
     e.target.checked ? areaLayer.addTo(map) : map.removeLayer(areaLayer);
   };
@@ -1186,7 +1259,8 @@ async function init() {
     if (!narrow.matches && localStorage.getItem("filtersCollapsed")) setCollapsed(true);
   } catch {}
 
-  await Promise.all([loadSystems(), loadStations(), loadHousingAreas()]);
+  await Promise.all([loadSystems(), loadStations(), loadHousingAreas(),
+                     loadNoise()]);
   restoreFromUrl();
   load();
 }
@@ -1223,6 +1297,13 @@ function restoreFromUrl() {
     if (old.length) p.set("transit_max", Math.max(...old));
   }
   LEGACY_TRANSIT.forEach(k => p.delete(k));
+
+  /* The link carries dB and the control counts bands, so the one has to be
+     turned back into the other before the generic restore below sets it. */
+  if (p.has("noise_max")) {
+    const step = NOISE_DB.indexOf(+p.get("noise_max"));
+    p.set("noise_max", String(step < 0 ? 0 : step));
+  }
 
   const sortSelect = document.getElementById("sort");
   // `sort` and `desc` are the older, split form of the same thing, still

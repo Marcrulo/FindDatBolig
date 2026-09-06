@@ -123,3 +123,42 @@ def test_serving_needs_no_web_framework():
     )["project"]["dependencies"]
 
     assert not [d for d in deps if "fastapi" in d or "uvicorn" in d]
+
+
+def test_the_build_carries_the_noise_band(filled, tmp_path):
+    filled.execute("UPDATE listings SET noise_db = 65 WHERE case_id = 'a'")
+    build.run(filled, tmp_path)
+    written = json.loads((tmp_path / "data/listings.json").read_text())
+    assert {l["case_id"]: l["noise_db"] for l in written}["a"] == 65
+
+
+def test_the_noise_overlay_and_its_legend_are_deployed(filled, tmp_path, monkeypatch):
+    from finddatbolig import noise
+
+    source = tmp_path / "assets"
+    source.mkdir()
+    (source / "noise.png").write_bytes(b"\x89PNG-not-really")
+    (source / "noise.json").write_text('{"bounds": []}')
+    monkeypatch.setattr(noise, "OVERLAY_PATH", source / "noise.png")
+    monkeypatch.setattr(noise, "META_PATH", source / "noise.json")
+
+    out = tmp_path / "site"
+    build.run(filled, out)
+
+    assert (out / "data/geo/noise.png").read_bytes() == b"\x89PNG-not-really"
+    assert json.loads((out / "data/geo/noise.json").read_text()) == {"bounds": []}
+
+
+def test_a_build_without_a_noise_layer_still_deploys(filled, tmp_path, monkeypatch):
+    # `fdb noise` is a hand-run step like `fdb geo`; a checkout that has not
+    # had it run should still produce a working site, minus the overlay.
+    from finddatbolig import noise
+
+    monkeypatch.setattr(noise, "OVERLAY_PATH", tmp_path / "absent.png")
+    monkeypatch.setattr(noise, "META_PATH", tmp_path / "absent.json")
+
+    out = tmp_path / "site"
+    build.run(filled, out)
+
+    assert (out / "data/listings.json").exists()
+    assert not (out / "data/geo/noise.png").exists()

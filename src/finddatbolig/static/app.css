@@ -285,6 +285,50 @@ main { position: relative; height: 100vh; }
 
 .layer-check { font-size: 12.5px; color: var(--text-dim); }
 
+/* The noise legend only appears with the layer it explains, because a scale
+   for something that is not on screen is furniture. */
+.noise-legend {
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--edge);
+}
+
+.noise-scale {
+  display: flex;
+  gap: 2px;
+}
+
+/* Each step is its own colour swatch with its range printed under it, so the
+   scale is read left to right without a key beside it. */
+.noise-step {
+  flex: 1;
+  font-size: 9.5px;
+  line-height: 1.35;
+  text-align: center;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.noise-step::before {
+  content: "";
+  display: block;
+  height: 9px;
+  margin-bottom: 3px;
+  border-radius: 2px;
+  background: var(--noise-colour);
+}
+
+.noise-note {
+  margin: 8px 0 0;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+/* The mapping is on a 20 m grid. Letting the browser smooth it between zoom
+   levels would draw a precision the data does not have. */
+.noise-overlay { image-rendering: pixelated; }
+
 .bus-result {
   margin-top: 10px;
   padding-top: 10px;

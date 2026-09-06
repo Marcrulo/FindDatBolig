@@ -91,12 +91,16 @@ Measured over the 7,196 listings currently in view:
 
 | Band | Listings | Share |
 |---|---:|---:|
-| below 55 | 4,343 | 60.4% |
-| 55-60 | 1,143 | 15.9% |
-| 60-65 | 950 | 13.2% |
-| 65-70 | 383 | 5.3% |
+| below 55 | 4,346 | 60.4% |
+| 55-60 | 1,127 | 15.7% |
+| 60-65 | 968 | 13.5% |
+| 65-70 | 378 | 5.3% |
 | 70-75 | 244 | 3.4% |
 | over 75 | 133 | 1.8% |
+
+Which is the thing distance to a motorway could not tell you: the loudest
+homes on the map are Bredgade and Store Kongensgade, both nearly four
+kilometres from the nearest motorway.
 
 ## The pieces
 
@@ -143,16 +147,25 @@ its own pane beneath the roads, with a legend that appears with it. A slider
 filters on `noise_db`; because only five bands exist, it steps through the
 bands rather than through dB, so every position it can stop at is one the data
 can answer. The URL still carries dB, which is what a shared link should say.
-The detail panel gains a noise row that says the band and, outside the
-agglomerations, that only major roads and railways were measured there. The
-table gains a column and the sort gains an option.
+The detail panel gains a noise row, the table a column and the sort an
+option.
 
-The display palette is a single-hue violet ramp, pale to deep, rather than
-Miljoestyrelsen's yellow-to-blue. Three reasons: the source palette is not
-sequential and so does not read as a scale; its yellow collides with the bus
-and motorway colours already on this map; and violet is the one part of the
-spectrum this map does not otherwise use, so the wash underneath never argues
-with a line drawn on top of it.
+The coverage caveat lives with the legend rather than on each listing,
+because nothing in the data says which side of an agglomeration boundary a
+given home is on: what the mapping draws is where noise exceeds 55 dB, not
+where it was measured, and a street with no contour looks the same either
+way. The honest statement is about the layer, so it sits under the layer's
+own key: major roads and railways everywhere, ordinary streets only inside
+the larger towns.
+
+The display palette is sand through to a dark red rather than
+Miljoestyrelsen's own, which runs yellow, orange, red, purple, blue and so has
+to be looked up every time instead of being read as a scale. Violet would have
+kept it furthest from the roads, but the designated housing areas are already
+a purple ramp and two purple ramps on one map is one too many. A heat ramp
+only ever has to coexist with lines, and a line here is a narrow ribbon with a
+dark casing, which survives being drawn over a wash in a way a second area
+layer would not.
 
 ## Testing
 

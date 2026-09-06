@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import build, distances, geo, ingest
+from . import build, distances, geo, ingest, noise
 from .config import DATA_DIR, MUNICIPALITIES
 from .db import connect
 
@@ -34,6 +34,19 @@ def cmd_geo(args) -> int:
     print("Fetching map layers from OpenStreetMap (this takes a few minutes)...")
     geo.run(conn, skip_motorways=args.skip_motorways)
     conn.close()
+    return 0
+
+
+def cmd_noise(args) -> int:
+    if args.refresh:
+        for f in noise.CACHE_DIR.glob("*.png"):
+            f.unlink()
+    print("Fetching the noise mapping from MiljoeGIS (this takes a minute)...")
+    counts = noise.run()
+    labels = ["below 55", "55-60", "60-65", "65-70", "70-75", "over 75"]
+    for label, cells in zip(labels, counts["bands"]):
+        print(f"    {label:>8} dB  {cells * 100 / counts['cells']:5.1f}% of the map")
+    print(f"  overlay {counts['overlay']} -> {noise.OVERLAY_PATH}")
     return 0
 
 
@@ -123,6 +136,16 @@ def main(argv: list[str] | None = None) -> int:
              "only layers needing Overpass access",
     )
     p.set_defaults(func=cmd_geo)
+
+    p = sub.add_parser(
+        "noise", help="rebuild the noise grid and overlay from MiljoeGIS"
+    )
+    p.add_argument(
+        "--refresh",
+        action="store_true",
+        help="discard the cached renders and download them again",
+    )
+    p.set_defaults(func=cmd_noise)
 
     p = sub.add_parser("distances", help="recompute transit proximity only")
     p.set_defaults(func=cmd_distances)

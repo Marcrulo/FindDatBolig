@@ -15,6 +15,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from .config import GEO_DIR, STATIONS_PATH
+from .noise import GRID_PATH, NoiseGrid
 
 EARTH_RADIUS_M = 6_371_000.0
 
@@ -175,11 +176,20 @@ def load_stations(path: Path = STATIONS_PATH) -> dict[str, list[tuple[str, float
     return grouped
 
 
-def update_all(conn: sqlite3.Connection, stations_path: Path = STATIONS_PATH) -> int:
-    """Fill in the transit-proximity columns for every listing."""
+def update_all(
+    conn: sqlite3.Connection,
+    stations_path: Path = STATIONS_PATH,
+    noise_path: Path = GRID_PATH,
+) -> int:
+    """Fill in the transit-proximity and noise columns for every listing."""
     systems = load_stations(stations_path)
 
     motorways = SegmentIndex(_load_segments("motorway"))
+
+    # Built by `fdb noise` and committed. Absent only if that has never been
+    # run here, in which case the column keeps whatever it already held rather
+    # than being wiped by a rescrape.
+    noise = NoiseGrid.load(noise_path) if Path(noise_path).exists() else None
 
     rows = conn.execute(
         "SELECT case_id, lat, lon FROM listings WHERE lat IS NOT NULL"
@@ -204,6 +214,7 @@ def update_all(conn: sqlite3.Connection, stations_path: Path = STATIONS_PATH) ->
                 values["regional"][0],
                 values["regional"][1],
                 round(motorway) if motorway is not None else None,
+                noise.db_at(lat, lon) if noise else None,
                 row["case_id"],
             )
         )
@@ -214,7 +225,8 @@ def update_all(conn: sqlite3.Connection, stations_path: Path = STATIONS_PATH) ->
              dist_metro_m = ?,   nearest_metro = ?,
              dist_letbane_m = ?, nearest_letbane = ?,
              dist_regional_m = ?, nearest_regional = ?,
-             dist_motorway_m = ?
+             dist_motorway_m = ?,
+             noise_db = COALESCE(?, noise_db)
            WHERE case_id = ?""",
         updates,
     )
