@@ -3,7 +3,7 @@ import { loadApp, dom } from "./harness.mjs";
 
 const app = loadApp(["range", "walk", "metres", "kr", "num", "digitsOnly", "grouped",
                      "proximityRows", "energyLabel", "googleMapsUrl", "energyStep",
-                     "FILTER_LABELS", "esc", "renderActiveFilters"]);
+                     "FILTER_LABELS", "esc", "renderActiveFilters", "chosen"]);
 
 const tests = {
   "a range reads differently with one end missing"() {
@@ -121,32 +121,43 @@ const tests = {
      It cost nothing on 127.0.0.1; on marcrulo.github.io every Pages project
      on the account shares one origin, so a crafted link reached the DOM and
      localStorage of every other page hosted there. */
-  "a crafted ?q= cannot put live markup in the filter bar"() {
+  "a crafted ?q= or ?kw= cannot put live markup in the filter bar"() {
     /* Render the same bar twice and compare the tags. The payload is allowed
        to appear as text - it is the reader's own search term, shown back to
        them - but it must not contribute a single tag. Grepping for "onerror="
-       would not do: that substring survives escaping, harmlessly, as text. */
-    const render = (q) => {
-      dom("q").value = q;
-      try { app.renderActiveFilters(); } finally { dom("q").value = ""; }
+       would not do: that substring survives escaping, harmlessly, as text.
+
+       Both boxes are checked. They print through the same formatter, which is
+       exactly why the second one is easy to add and cheap to keep: the day
+       someone gives the keyword chip its own markup, this fails. */
+    /* The two boxes hold their value in different places now - the address
+       box in the input, a keyword in the committed tags - so each is set the
+       way the app itself would have set it. */
+    const render = (which, value) => {
+      if (which === "q") dom("q").value = value;
+      else app.chosen.kw.add(value);
+      try { app.renderActiveFilters(); }
+      finally { dom("q").value = ""; app.chosen.kw.clear(); }
       const html = String(dom("active-filters").innerHTML);
       return { html, tags: html.match(/<[^>]*>/g) || [] };
     };
 
     const payload = `<img src=x onerror=alert(document.domain)>`;
-    const benign = render("roskilde");
-    const hostile = render(payload);
+    for (const [id, label] of [["q", "Address"], ["kw", "Keyword"]]) {
+      const benign = render(id, "roskilde");
+      const hostile = render(id, payload);
 
-    // It has to have rendered at all, or the rest of this proves nothing.
-    assert.ok(benign.html.includes("Search"),
-      `the filter bar never rendered: ${benign.html}`);
-    assert.deepStrictEqual(hostile.tags, benign.tags,
-      `the search term put markup in the bar: ${hostile.html}`);
-    assert.ok(!hostile.html.includes(payload),
-      `the raw payload reached innerHTML: ${hostile.html}`);
-    // Escaped, not silently dropped - the reader still sees what they searched.
-    assert.ok(hostile.html.includes("&lt;img"),
-      `the search term was dropped rather than escaped: ${hostile.html}`);
+      // It has to have rendered at all, or the rest of this proves nothing.
+      assert.ok(benign.html.includes(label),
+        `the filter bar never rendered ${id}: ${benign.html}`);
+      assert.deepStrictEqual(hostile.tags, benign.tags,
+        `${id} put markup in the bar: ${hostile.html}`);
+      assert.ok(!hostile.html.includes(payload),
+        `the raw ${id} payload reached innerHTML: ${hostile.html}`);
+      // Escaped, not silently dropped - the reader still sees what they typed.
+      assert.ok(hostile.html.includes("&lt;img"),
+        `${id} was dropped rather than escaped: ${hostile.html}`);
+    }
   },
 
   "escaping closes the attribute quotes too, not just the angle brackets"() {

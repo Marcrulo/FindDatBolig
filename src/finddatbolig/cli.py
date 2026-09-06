@@ -103,7 +103,8 @@ def cmd_build(args) -> int:
         return 1
     finally:
         conn.close()
-    print(f"{counts['listings']} homes, {counts['stations']} stations, "
+    print(f"{counts['listings']} homes ({counts['searchable']} with text), "
+          f"{counts['stations']} stations, "
           f"{len(counts['layers'])} layers -> {args.out}")
     return 0
 

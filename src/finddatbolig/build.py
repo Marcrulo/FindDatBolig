@@ -39,7 +39,9 @@ LAYERS = ["s_train", "metro", "letbane", "regional", "bus", "housing_areas"]
 # Every column the front end reads - the list view, the table and the detail
 # panel together. `raw` and `description` are deliberately absent: `raw` is
 # 270 MB across the database and nothing reads it, and the panel has never
-# printed a description.
+# printed a description. The description is not unused, though - it is what
+# the keyword box searches, and it ships in search.json instead. Putting it
+# back here would triple the payload for everyone; see `keywords` below.
 LIST_COLUMNS = [
     "case_id", "address", "zip_code", "city", "municipality",
     "municipality_slug", "lat", "lon", "address_type", "price",
@@ -47,7 +49,6 @@ LIST_COLUMNS = [
     "lot_area", "basement_area", "rooms", "floors", "year_built",
     "energy_label", "has_balcony", "has_elevator", "has_terrace",
     "days_on_market", "image_url", "realtor",
-    "title",  # not displayed anywhere - carried so free text can search it
     "case_url", "first_seen_at",
     "net_mortgage",
     "dist_s_train_m", "nearest_s_train", "dist_metro_m", "nearest_metro",
@@ -73,6 +74,31 @@ def listings(conn: sqlite3.Connection) -> list[dict]:
         f"WHERE lat IS NOT NULL AND {IN_VIEW}"
     )
     return [dict(r) for r in conn.execute(sql, IN_VIEW_VALUES)]
+
+
+def keywords(conn: sqlite3.Connection) -> dict[str, str]:
+    """The free text of every in-view home, keyed by case_id.
+
+    Its own file, not a column on listings.json: the descriptions gzip to
+    about 2.2 MB against that file's 1.4, so carrying them inline would
+    roughly triple the download for everyone to serve the few who type in the
+    keyword box. The front end fetches this the first time somebody does,
+    the same bargain the bus routes make.
+
+    Headline and description are welded into one string because the box asks
+    one question - does this home mention X - and two fields would only ever
+    be searched together. Lower-cased here so the browser does not redo it
+    for 8,000 homes on every keystroke.
+    """
+    sql = (
+        "SELECT case_id, title, description FROM listings "
+        f"WHERE lat IS NOT NULL AND {IN_VIEW}"
+    )
+    out = {}
+    for case_id, title, description in conn.execute(sql, IN_VIEW_VALUES):
+        text = " ".join(filter(None, (title, description))).lower()
+        out[case_id] = text
+    return out
 
 
 def meta(conn: sqlite3.Connection) -> dict:
@@ -167,6 +193,10 @@ def run(
 
     _write(out / "data/listings.json", homes)
     _write(out / "data/meta.json", meta(conn))
+    # Written from the same WHERE clause as the listings, in the same run, so
+    # the two files always describe the same set of homes.
+    text = keywords(conn)
+    _write(out / "data/search.json", text)
 
     stations = (
         json.loads(STATIONS_PATH.read_text(encoding="utf-8"))
@@ -203,6 +233,7 @@ def run(
 
     return {
         "listings": len(homes),
+        "searchable": sum(1 for t in text.values() if t),
         "stations": len(stations_in_view),
         "layers": written,
     }

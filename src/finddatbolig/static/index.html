@@ -26,8 +26,27 @@
 
   <div class="filter-scroll">
     <section class="group">
-      <label class="eyebrow" for="q">Search</label>
-      <input type="search" id="q" placeholder="Street, town or headline">
+      <label class="eyebrow" for="q">Address</label>
+      <input type="search" id="q" placeholder="Street or town">
+    </section>
+
+    <!-- The sales text answers the questions there will never be a filter
+         for. The placeholder is three real examples rather than the word
+         "keyword" again: what you can usefully type in here is not obvious,
+         and naming a feature nobody filters on is the whole point. The
+         commas in it are doing a second job, too - typing one is a way to
+         finish a keyword, so the example shows the habit it wants. -->
+    <section class="group">
+      <label class="eyebrow" for="kw">Keyword</label>
+      <!-- A phone keyboard would otherwise capitalise the first letter and
+           autocorrect its way through Danish compounds - "brændeovn" is not
+           a word it knows. enterkeyhint puts "done" on the action key, which
+           is what that key does here: it finishes the keyword. -->
+      <input type="search" id="kw" placeholder="garage, sauna, stor have"
+             autocomplete="off" autocapitalize="none" autocorrect="off"
+             spellcheck="false" enterkeyhint="done" aria-describedby="kw-tags">
+      <button type="button" id="kw-add" class="kw-add" hidden></button>
+      <div id="kw-tags" class="tags" hidden></div>
     </section>
 
     <section class="group">

@@ -93,6 +93,7 @@ const bodyFor = (u) =>
         view_bbox: [55.45, 11.95, 56.06, 12.75] }
     : u.includes("data/listings.json")
     ? [{ case_id: "a", lat: 55.7, lon: 12.5, price: 1 }]
+    : u.includes("data/search.json") ? { a: "lys villa med garage" }
     : u.includes("data/stations.json") ? []
     : u.includes("data/geo") ? { type: "FeatureCollection", features: [] }
     : {};
@@ -114,10 +115,13 @@ const source = fs.readFileSync("src/finddatbolig/static/app.js", "utf8");
 const run = () =>
   new Function(
     `return (async () => { ${source.replace(/\ninit\(\);\s*$/, "")}` +
-    `\n await init(); return { SYSTEMS }; })()`
+    `\n await init(); return { SYSTEMS, load, state, chosen, keywordKeydown,` +
+    ` keywordInput }; })()`
   )();
 
-let exported = { SYSTEMS: [] };
+let exported = { SYSTEMS: [], load: async () => {}, state: { all: [] },
+                 chosen: { kw: new Set() }, keywordKeydown() {},
+                 keywordInput() {} };
 
 let failed = 0;
 function report(name, fn) {
@@ -133,7 +137,86 @@ try {
   console.log(`FAIL init() threw: ${e.constructor.name}: ${e.message}`);
 }
 
+/* Startup is over. Type a keyword and let the app do the whole thing: fetch
+   the text it has not got yet, attach it, and filter on it. This is as close
+   to a browser as these tests get, and it is the only place the box is
+   exercised end to end rather than a piece at a time. */
+const askedAtBoot = [...asked];
+/* Type the word and press Enter, the way a reader does: the keyword only
+   counts once it has locked into a tag, so going through the real keystroke
+   is what makes this a test of the whole path rather than of the filter. */
+const search = async (term) => {
+  exported.chosen.kw.clear();
+  document.getElementById("kw").value = term;
+  exported.keywordKeydown({ key: "Enter", preventDefault() {} });
+  await exported.load();
+  return document.getElementById("count").textContent;
+};
+
+let hit = "", miss = "", pendingOnly = "", tapped = "", offered = false;
+let searchError = null;
+try {
+  hit = await search("garage");
+  miss = await search("sauna");
+
+  // Typed, but no Enter: the box holds a word and the filter holds nothing.
+  exported.chosen.kw.clear();
+  document.getElementById("kw").value = "sauna";
+  await exported.load();
+  pendingOnly = document.getElementById("count").textContent;
+  document.getElementById("kw").value = "";
+
+  /* The way a phone finishes a keyword: type it, then tap the offer that
+     appears - no Enter, no Tab, no comma. Everything from the keystroke to
+     the filtered count, through the app as it was actually booted. */
+  exported.chosen.kw.clear();
+  document.getElementById("kw").value = "garage";
+  exported.keywordInput();
+  offered = document.getElementById("kw-add").hidden === false;
+  document.getElementById("kw-add").onclick();
+  await exported.load();
+  tapped = document.getElementById("count").textContent;
+  // Put the page back the way startup left it: the checks below this one
+  // read the count, and "0 homes" from a search nobody made would fail them
+  // for the wrong reason.
+  exported.chosen.kw.clear();
+  await exported.load();
+} catch (e) {
+  searchError = e;
+}
+
 const checks = {
+  "the sales text is not fetched until somebody searches for one"() {
+    // The whole reason it is a second file. Fetching it at startup would put
+    // 2.2 MB on every visit to serve the few that use the box.
+    assert.ok(!askedAtBoot.includes("data/search.json"),
+      "the keyword text was downloaded before anyone asked for it");
+  },
+  "typing a keyword fetches the text and filters on it"() {
+    assert.strictEqual(searchError, null, `the search threw: ${searchError}`);
+    assert.ok(asked.includes("data/search.json"),
+      `never fetched the text; asked for ${JSON.stringify(asked)}`);
+    // The one home in the stub payload says "garage" and does not say "sauna".
+    assert.strictEqual(hit, "1 homes", "the home with a garage was not found");
+    assert.strictEqual(miss, "0 homes", "a home without a sauna was returned");
+  },
+  "a keyword that was typed but never finished filters nothing"() {
+    // Half a word in the box is not a filter yet. It becomes one when it
+    // locks into a tag, and not a keystroke before.
+    assert.strictEqual(pendingOnly, "1 homes",
+      "an uncommitted keyword filtered the list");
+  },
+  "a keyword can be finished by tapping, with no keyboard at all"() {
+    // The path a phone takes: no Tab key, and a soft keyboard that may never
+    // report the comma. If this breaks, the box is unusable on mobile while
+    // still passing every desktop test.
+    assert.ok(offered, "nothing was offered to tap after typing");
+    assert.strictEqual(tapped, "1 homes", "tapping the offer did not filter");
+  },
+  "the text is fetched once, not once per search"() {
+    const times = asked.filter((u) => u === "data/search.json").length;
+    assert.strictEqual(times, 1, `fetched the text ${times} times`);
+  },
   "it asks for the homes once, as a file"() {
     assert.ok(asked.includes("data/listings.json"),
       `never fetched data/listings.json; asked for ${JSON.stringify(asked)}`);

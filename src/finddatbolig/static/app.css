@@ -272,6 +272,53 @@ button:focus-visible {
 }
 .chip .n { opacity: 0.6; margin-left: 4px; font-size: 11px; }
 
+/* The standing offer to finish the word being typed. Dashed, because it is
+   not a tag yet - it is the thing that would make one. It is the only way to
+   close a tag on a phone, where there is no Tab key and the soft keyboard
+   may never report a comma. */
+.kw-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 9px;
+  border: 1px dashed var(--accent);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.kw-add:hover { background: rgba(0, 160, 175, 0.12); }
+.kw-add .plus { font-size: 15px; line-height: 1; font-weight: 700; }
+
+/* A keyword that has been committed. It carries the accent the pressed chips
+   carry, because it is the same statement: this one is chosen. The text is
+   left as it was typed rather than upper-cased like the fixed labels around
+   it - a keyword is the reader's own word, not one of ours. */
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  padding: 4px 9px;
+  border-radius: 4px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #04252a;
+  font-weight: 600;
+  cursor: pointer;
+  /* A long phrase wraps inside the sidebar rather than widening it. */
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.tag .x { font-size: 14px; line-height: 1; opacity: 0.65; }
+.tag:hover .x { opacity: 1; }
+
 .filter-actions {
   display: flex;
   justify-content: space-between;
@@ -860,6 +907,32 @@ tbody tr:hover { background: var(--panel-2); }
    being pushed clear of a panel that is no longer there. */
 @media (max-width: 860px) {
   .active-filters { right: 12px; top: 58px; }
+
+  /* iOS Safari zooms the whole page in when a field smaller than 16px takes
+     focus, and does not zoom back out. Every filter field is 13px, so every
+     one of them did that; the keyword box, which is typed into over and over
+     rather than once, is where it became impossible to ignore. The type is
+     only bigger where the sidebar is a full-width sheet, so nothing about
+     the desktop column changes. */
+  input[type="number"],
+  input[type="search"],
+  input[type="text"],
+  select { font-size: 16px; }
+
+  /* Several keywords join into one chip up there, which can easily outgrow a
+     phone screen. Let it wrap inside itself rather than push the bar off the
+     side of the map. */
+  .active-chip { max-width: 100%; overflow-wrap: anywhere; }
+
+  /* The offer is the way a keyword gets finished down here, so it is sized
+     to be tapped rather than noticed. */
+  .kw-add { font-size: 15px; padding: 11px 12px; }
+
+  /* A tag is a button before it is a label, and 24px of it is a poor target
+     for a thumb. */
+  .tag { font-size: 14px; padding: 7px 11px; }
+  .tag .x { font-size: 16px; }
+  .tags { gap: 8px; }
 }
 
 

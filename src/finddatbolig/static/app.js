@@ -103,6 +103,7 @@ const state = {
   selected: null,     // the listing whose detail panel is open
   busLayer: null,
   busRoutes: null,
+  keywords: false,    // has the sales text been fetched and attached?
   loadFailed: false,  // a data file did not arrive; do not blame the database
 };
 
@@ -172,7 +173,10 @@ const AREA_STYLE = {
 
 /* ---------- filters ---------- */
 
-const chosen = { types: new Set(), energy: new Set() };
+/* Multi-value filters. Each becomes repeated parameters of its own name, and
+   `kw` rides along with the rest: a keyword tag is a chosen value like a type
+   or an energy label, it is just typed rather than picked off a list. */
+const chosen = { types: new Set(), energy: new Set(), kw: new Set() };
 
 /* 1500000 and 150000 look alike at a glance, and a number input cannot show a
    thousands separator. So the money fields are text, grouped as you type in
@@ -306,10 +310,31 @@ function matchesFilters(l, p) {
      through to "no filter" would show the whole region as your favourites. */
   if (p.has("ids") && !p.getAll("ids").includes(l.case_id)) return false;
 
+  /* Two boxes, because they ask different questions of different text. The
+     address box matches one phrase: "Øresunds Alle" is a place, not two
+     words that both have to appear somewhere. */
   const q = (p.get("q") || "").trim().toLowerCase();
   if (q) {
-    const haystack = [l.address, l.city, l.title].filter(Boolean).join(" ").toLowerCase();
+    const haystack = [l.address, l.city].filter(Boolean).join(" ").toLowerCase();
     if (!haystack.includes(q)) return false;
+  }
+
+  /* Each tag is one phrase to find in the sales text, and every tag has to
+     be found: adding one narrows the result, like every other filter here.
+     A space inside a tag is part of the phrase - "stor terrasse" is a thing
+     somebody is looking for, not two separate requirements.
+
+     Substrings, not words. Danish welds its nouns together, so "kælder" has
+     to find a vinkælder, and "swimmingpool" is a single word that splitting
+     on spaces would never match.
+
+     l.keywords is attached when search.json arrives; load() will not call in
+     here before then. A listing the file has no entry for genuinely has no
+     text, and matching it would be inventing one. */
+  const tags = p.getAll("kw").map(t => t.trim().toLowerCase()).filter(Boolean);
+  if (tags.length) {
+    const text = l.keywords || "";
+    if (!tags.every(tag => text.includes(tag))) return false;
   }
 
   return true;
@@ -380,6 +405,158 @@ function apiParams() {
   return p;
 }
 
+/* The sales text of 8,000 homes gzips to more than every other file the site
+   serves put together, so it is not in listings.json and is not fetched until
+   somebody actually types a keyword - the same bargain the bus routes make.
+
+   What arrives is attached to the listings themselves, which keeps
+   matchesFilters a plain synchronous function of a listing and a query
+   rather than something that has to await a download mid-filter.
+
+   The promise is what is cached, not the result: two keystrokes 40 ms apart
+   must not start two downloads of the same 2 MB. A failure is not cached at
+   all, so the next keystroke tries again. */
+let keywordFetch;
+function ensureKeywords() {
+  if (!keywordFetch) {
+    keywordFetch = fetchJson("data/search.json").then(text => {
+      if (!text) {
+        keywordFetch = null;
+        return false;
+      }
+      for (const l of state.all) l.keywords = text[l.case_id] || "";
+      state.keywords = true;
+      return true;
+    });
+  }
+  return keywordFetch;
+}
+
+/* ---------- the keyword box ---------- */
+
+/* Enter and a comma are the two ways people already finish an item in a list
+   like this. Tab joins them because it is what the hand does when a word is
+   done - but only when there is a word to finish; see keywordKeydown. */
+const KEYWORD_COMMIT_KEYS = ["Enter", ",", "Tab"];
+
+/* Lower-cased to match the text it will be searched against, which is
+   lower-cased at build time. Trimmed at the ends but not in the middle: the
+   space in "stor terrasse" is part of what is being looked for. */
+function addKeyword(raw) {
+  const tag = String(raw ?? "").trim().toLowerCase();
+  if (!tag || chosen.kw.has(tag)) return false;
+  chosen.kw.add(tag);
+  return true;
+}
+
+/* Every way of finishing a keyword ends up here, so a tag made by tapping is
+   a tag made by Enter is a tag made by a comma. */
+function commitKeyword(raw) {
+  const added = addKeyword(raw);
+  document.getElementById("kw").value = "";
+  renderKeywordTags();
+  renderKeywordPending();
+  // A duplicate changes nothing, so nothing needs re-filtering.
+  if (added) refresh();
+  return added;
+}
+
+function keywordKeydown(e) {
+  const input = document.getElementById("kw");
+
+  if (KEYWORD_COMMIT_KEYS.includes(e.key)) {
+    /* Nothing half-typed means there is no tag to make, so the key keeps its
+       ordinary job. That matters most for Tab: swallowing it on an empty box
+       would leave somebody navigating by keyboard unable to leave the field
+       at all. */
+    if (!input.value.trim()) return;
+    e.preventDefault();
+    commitKeyword(input.value);
+    return;
+  }
+
+  /* Backspace on an already-empty box reaches back for the last tag, the
+     usual bargain in a box like this one. With something still typed it is
+     an ordinary backspace editing that word. */
+  if (e.key === "Backspace" && input.value === "" && chosen.kw.size) {
+    e.preventDefault();
+    chosen.kw.delete([...chosen.kw].pop());
+    renderKeywordTags();
+    renderKeywordPending();
+    refresh();
+  }
+}
+
+/* A phone has no Tab, and its keyboard may never report the comma, so the way
+   to finish a word cannot be a key at all: it is on the screen, under the box,
+   for as long as there is a word to finish. This is what a tag box with
+   nothing to autocomplete against usually offers - "Add <the word you typed>"
+   - and it doubles on a desktop as a hint that Enter does the same thing. */
+function renderKeywordPending() {
+  const input = document.getElementById("kw");
+  const add = document.getElementById("kw-add");
+  const tag = input.value.trim().toLowerCase();
+
+  // Nothing typed, or typed but already a tag: an offer that would do nothing
+  // when tapped is worse than no offer at all.
+  const offer = tag && !chosen.kw.has(tag);
+  add.hidden = !offer;
+  if (!offer) { add.innerHTML = ""; return; }
+
+  add.innerHTML =
+    `<span class="plus" aria-hidden="true">+</span> Add “${esc(tag)}”`;
+  add.onclick = () => {
+    commitKeyword(input.value);
+    /* Straight back to the box: tapping the offer moved focus out of it, and
+       on a phone that closes the keyboard - which is the wrong answer to
+       somebody who has just said they want another keyword. */
+    input.focus();
+  };
+}
+
+/* Android's soft keyboards do not say which key was pressed: a keydown while
+   the IME is composing reports "Unidentified", so a typed comma cannot be
+   caught on the way in the way a hardware one can. It is caught on the way
+   out instead - whatever lands in the box, anything before a comma is a
+   finished keyword. Enter and Tab still come through keydown, and a phone
+   has no Tab at all, which leaves the comma carrying the weight down there.
+
+   Pasting "garage, sauna" goes through this same door, on every platform. */
+function keywordInput() {
+  const input = document.getElementById("kw");
+  if (!input.value.includes(",")) { renderKeywordPending(); return; }
+
+  const parts = input.value.split(",");
+  // Whatever follows the last comma has not been finished yet.
+  input.value = parts.pop();
+  let added = false;
+  for (const part of parts) added = addKeyword(part) || added;
+  renderKeywordTags();
+  renderKeywordPending();
+  if (added) refresh();
+}
+
+/* The committed tags, under the box they were typed into. The whole chip is
+   the remove button: a × on its own is a small target on a phone, and there
+   is nothing else a tag could usefully do when clicked. */
+function renderKeywordTags() {
+  const box = document.getElementById("kw-tags");
+  const tags = [...chosen.kw];
+  box.hidden = !tags.length;
+  box.innerHTML = tags.map(tag =>
+    `<button class="tag" data-value="${esc(tag)}"` +
+    ` aria-label="Remove keyword ${esc(tag)}" title="Remove this keyword">` +
+    `${esc(tag)}<span class="x" aria-hidden="true">&times;</span></button>`
+  ).join("");
+  box.querySelectorAll(".tag").forEach(b => {
+    b.onclick = () => {
+      chosen.kw.delete(b.dataset.value);
+      renderKeywordTags();
+      refresh();
+    };
+  });
+}
+
 let pending;
 function refresh() {
   clearTimeout(pending);
@@ -389,8 +566,28 @@ function refresh() {
 async function load() {
   history.replaceState(null, "", "?" + params());
   renderActiveFilters();
+  renderKeywordTags();
+  renderKeywordPending();
 
   const count = document.getElementById("count");
+
+  /* Nothing can be matched against text that has not arrived yet. Filtering
+     now would answer "no homes" to a question nobody has been able to ask
+     yet, so wait for the file - and say that is what the wait is. */
+  if (chosen.kw.size && !state.keywords) {
+    count.textContent = "Reading descriptions…";
+    if (!await ensureKeywords()) {
+      /* Return rather than fall through to explainEmptyResult: it would
+         offer to relax the filters, and no filter is what is wrong here. */
+      count.textContent = "0 homes";
+      state.listings = [];
+      drawHouses();
+      setStatus("Could not load the descriptions, so keyword search is "
+                + "unavailable. Reload the page to try again.");
+      return;
+    }
+  }
+
   const data = queryListings(state.all, apiParams());
 
   state.listings = data.listings;
@@ -464,7 +661,8 @@ const FILTER_LABELS = [
   { keys: ["types"], label: "Type", fmt: (...v) => v.map(t => TYPE_NAMES[t] || t).join(", ") },
   { keys: ["energy"], label: "Energy", fmt: (...v) => v.join(", ") },
   { keys: ["price_drop"], label: "Price dropped", fmt: () => "yes" },
-  { keys: ["q"], label: "Search", fmt: v => `“${v}”` },
+  { keys: ["q"], label: "Address", fmt: v => `“${v}”` },
+  { keys: ["kw"], label: "Keyword", fmt: (...v) => v.join(", ") },
 ];
 
 function range(a, b, fmt = String) {
@@ -1090,12 +1288,22 @@ async function init() {
   buildChips("energy", meta.energy.map(e => ({ value: e, label: e })));
 
   for (const el of document.querySelectorAll("#filters input, #filters select")) {
-    el.addEventListener("input", refresh);
+    /* The keyword box refreshes when a tag is finished, not on every
+       keystroke: half a typed word changes no filter, so re-running the
+       query and redrawing seven thousand markers to arrive at the same list
+       is work for nothing - and on a phone it is work you can feel. */
+    if (el.id !== "kw") el.addEventListener("input", refresh);
   }
 
   for (const id of GROUPED_FIELDS) {
     const input = document.getElementById(id);
     input.addEventListener("input", () => regroup(input));
+  }
+
+  {
+    const kw = document.getElementById("kw");
+    kw.addEventListener("keydown", keywordKeydown);
+    kw.addEventListener("input", keywordInput);
   }
 
   {
@@ -1293,6 +1501,12 @@ function restoreFromUrl() {
     const step = NOISE_DB.indexOf(+p.get("noise_max"));
     p.set("noise_max", String(step < 0 ? NOISE_ANY_STEP : step));
   }
+
+  /* Tags arrive as repeated parameters and go in through the same door a
+     typed one does, so a hand-edited ?kw=GARAGE cannot seed a tag that is
+     displayed differently from the way it is matched. */
+  for (const value of p.getAll("kw")) addKeyword(value);
+  p.delete("kw");
 
   const sortSelect = document.getElementById("sort");
   // `sort` and `desc` are the older, split form of the same thing, still

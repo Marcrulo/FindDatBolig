@@ -28,6 +28,18 @@ const HOMES = [
     has_balcony: 0, lat: 55.7, lon: 12.5, price_per_area: 40909 },
 ];
 
+/* Two homes with sales text attached, as the keyword index attaches it once
+   it has been fetched. "a" has the garage and the pool, "b" the sauna. */
+const TEXT_HOMES = [
+  { case_id: "a", address: "Strandvejen 1", city: "Hellerup",
+    keywords: "lys villa med garage, swimmingpool og stor terrasse" },
+  { case_id: "b", address: "Bagvejen 2", city: "Herlev",
+    keywords: "charmerende hus med sauna og vinkælder" },
+];
+
+const kwIds = (...tags) => new Set(app.queryListings(TEXT_HOMES,
+  new URLSearchParams(tags.map(t => ["kw", t]))).listings.map(l => l.case_id));
+
 const ids = query => new Set(
   app.queryListings(HOMES, new URLSearchParams(query)).listings.map(l => l.case_id));
 
@@ -162,6 +174,60 @@ const tests = {
   },
   "the total counts every match"() {
     assert.strictEqual(app.queryListings(HOMES, new URLSearchParams("")).total, 3);
+  },
+
+  /* Two boxes, two jobs. The address box reads what is on the sign outside;
+     the keyword box reads the sales text, which arrives in its own file. */
+  "the address box reads the address and the town, not the sales text"() {
+    const got = q => new Set(app.queryListings(TEXT_HOMES,
+      new URLSearchParams(q)).listings.map(l => l.case_id));
+    assert.deepStrictEqual(got("q=strandvejen"), new Set(["a"]));
+    assert.deepStrictEqual(got("q=hellerup"), new Set(["a"]));
+    // "garage" is in a's sales text. That is the other box's business.
+    assert.deepStrictEqual(got("q=garage"), new Set([]));
+  },
+  "a keyword tag reads the sales text, not the address"() {
+    assert.deepStrictEqual(kwIds("garage"), new Set(["a"]));
+    assert.deepStrictEqual(kwIds("sauna"), new Set(["b"]));
+    assert.deepStrictEqual(kwIds("strandvejen"), new Set([]));
+  },
+  "a keyword matches inside a Danish compound"() {
+    // Danish welds its nouns together: a home with a vinkælder has a kælder,
+    // and someone searching for one means to find the other. Matching on
+    // substrings rather than whole words is what gets that for free - and
+    // the reason "swimmingpool" must not be split into two words.
+    assert.deepStrictEqual(kwIds("kælder"), new Set(["b"]));
+    assert.deepStrictEqual(kwIds("swimmingpool"), new Set(["a"]));
+  },
+  "every tag has to match, in whatever order they were added"() {
+    assert.deepStrictEqual(kwIds("garage", "swimmingpool"), new Set(["a"]));
+    assert.deepStrictEqual(kwIds("swimmingpool", "garage"), new Set(["a"]));
+    // b has the sauna but no garage, so it matches neither pair.
+    assert.deepStrictEqual(kwIds("garage", "sauna"), new Set([]));
+  },
+  "a tag is one phrase, not a bag of words"() {
+    // The words are all there in a's text, but not next to each other. Two
+    // separate requirements are two tags; a space inside one tag is part of
+    // the thing being looked for.
+    assert.deepStrictEqual(kwIds("stor terrasse"), new Set(["a"]));
+    assert.deepStrictEqual(kwIds("garage terrasse"), new Set([]));
+    assert.deepStrictEqual(kwIds("garage", "terrasse"), new Set(["a"]));
+  },
+  "tags ignore case and stray spacing"() {
+    assert.deepStrictEqual(kwIds("GARAGE"), new Set(["a"]));
+    assert.deepStrictEqual(kwIds("  garage   "), new Set(["a"]));
+  },
+  "a home whose sales text never arrived matches no keyword"() {
+    // The text is a separate download. Until it lands - or if it never does -
+    // a listing has no sales text, and a match would be an invented one.
+    const homes = [{ case_id: "unloaded", address: "Garagevej 1" }];
+    assert.deepStrictEqual(app.queryListings(
+      homes, new URLSearchParams("kw=garage")).total, 0);
+  },
+  "an empty tag is not a filter for nothing"() {
+    // A stray "?kw=" in a hand-edited link must not hide every home.
+    assert.deepStrictEqual(kwIds(""), new Set(["a", "b"]));
+    assert.deepStrictEqual(kwIds("   "), new Set(["a", "b"]));
   },
 };
 

@@ -51,6 +51,35 @@ def test_the_build_carries_every_column_the_detail_panel_prints(filled, tmp_path
         assert column in listing, f"the detail panel prints {column}"
 
 
+def test_the_sales_text_is_written_as_its_own_file(filled, tmp_path):
+    """The keyword box searches the description, and the description gzips to
+    more than the whole of listings.json. It ships separately so that only the
+    people who use that box pay for it."""
+    filled.execute(
+        "UPDATE listings SET title = ?, description = ? WHERE case_id = 'a'",
+        ("Skøn villa", "Stor GARAGE og nyt bryggers."),
+    )
+    filled.commit()
+    build.run(filled, tmp_path)
+
+    text = json.loads((tmp_path / "data/search.json").read_text())
+    # Lower-cased here so the browser does not redo it on every keystroke.
+    assert "garage" in text["a"]
+    # The headline is sales text too, and is searched with the description.
+    assert "skøn villa" in text["a"]
+
+
+def test_the_sales_text_covers_the_same_homes_as_the_listings(filled, tmp_path):
+    """The index is keyed by case_id and joined to the listings in the
+    browser. A home in one file and not the other is a keyword search that
+    silently cannot match it."""
+    build.run(filled, tmp_path)
+    homes = json.loads((tmp_path / "data/listings.json").read_text())
+    text = json.loads((tmp_path / "data/search.json").read_text())
+    assert set(text) == {l["case_id"] for l in homes}
+    assert "far" not in text
+
+
 def test_the_build_leaves_out_columns_nothing_reads(filled, tmp_path):
     # Every column in here is another number per home over the wire, times
     # seven thousand. One earns its place by something rendering it, and
@@ -61,12 +90,21 @@ def test_the_build_leaves_out_columns_nothing_reads(filled, tmp_path):
         assert column not in listing, f"nothing reads {column}"
 
 
-def test_the_build_carries_the_title_for_free_text_search(filled, tmp_path):
-    # Not for the detail panel - nothing renders it - but the free-text box
-    # searches address, city and headline, and the headline lives here.
+def test_the_headline_travels_with_the_sales_text_it_belongs_to(filled, tmp_path):
+    """The headline used to ride in listings.json because the one search box
+    matched it. It is sales text, so it moved to the keyword index with the
+    description - and having moved, it must not be paid for twice: nothing in
+    the listings payload renders a headline."""
+    filled.execute(
+        "UPDATE listings SET title = ? WHERE case_id = 'a'", ("Skøn villa",)
+    )
+    filled.commit()
     build.run(filled, tmp_path)
+
     listing = json.loads((tmp_path / "data/listings.json").read_text())[0]
-    assert "title" in listing, "the free-text filter searches the headline"
+    assert "title" not in listing, "the headline is shipped twice"
+    text = json.loads((tmp_path / "data/search.json").read_text())
+    assert "skøn villa" in text["a"]
 
 
 def test_meta_offers_one_chip_for_the_whole_a_step(filled, tmp_path):

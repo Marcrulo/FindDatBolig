@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.mark.parametrize(
     "suite",
     ["app.test.mjs", "init.test.mjs", "filter.test.mjs", "buses.test.mjs",
-     "noise.test.mjs"],
+     "noise.test.mjs", "keywords.test.mjs"],
 )
 def test_the_browser_code_passes_its_own_checks(suite):
     result = subprocess.run(
@@ -28,3 +28,4 @@ def test_the_browser_code_passes_its_own_checks(suite):
         text=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
