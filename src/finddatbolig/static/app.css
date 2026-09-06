@@ -867,9 +867,13 @@ tbody tr:hover { background: var(--panel-2); }
 
 /* ---------- system toggles ---------- */
 
+/* One equal column per system, however many there are: a fixed count here
+   went stale the moment a system was dropped and left the row short of the
+   panel it sits in. */
 .systems {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   gap: 4px;
   margin-bottom: 10px;
 }
