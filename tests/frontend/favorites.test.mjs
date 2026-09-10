@@ -325,6 +325,29 @@ const tests = {
     assert.ok(html.includes('href="https://agent.example/a"'), "the link is missing");
   },
 
+  /* The list and a home take the same place on screen, so one replaces the
+     other. Stacked, the Favorites button opened a list underneath the home
+     and nothing visibly happened. */
+  async "opening a home puts the favorites list away"() {
+    const { app } = boot({ hub: fakeGitHub({ gists: [gistWith([star("a")])] }),
+                           storage: whitelisted() });
+    await app.startFavorites();
+    app.openFavorites();
+    app.showDetail("a");
+    assert.strictEqual(dom("detail").hidden, false, "the home did not open");
+    assert.strictEqual(dom("favorites").hidden, true, "the list stayed open under the home");
+  },
+
+  async "opening the favorites puts the open home away"() {
+    const { app } = boot({ hub: fakeGitHub({ gists: [gistWith([star("a")])] }),
+                           storage: whitelisted() });
+    await app.startFavorites();
+    app.showDetail("a");
+    app.openFavorites();
+    assert.strictEqual(dom("favorites").hidden, false, "the list did not open");
+    assert.strictEqual(dom("detail").hidden, true, "the home stayed open over the list");
+  },
+
   async "the list escapes what came from outside"() {
     // Gist content is only as trustworthy as what Boligsiden sent in the first place.
     const hub = fakeGitHub({ gists: [gistWith([])] });

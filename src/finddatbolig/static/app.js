@@ -1144,6 +1144,7 @@ function showDetail(caseId) {
   const l = state.all.find(x => x.case_id === caseId);
   if (!l) return;
   state.selected = l;
+  closeFavorites();
   detail.hidden = false;
   detail.innerHTML = `
     <div class="detail-actions">
@@ -1505,10 +1506,12 @@ function renderFavoritesList() {
   });
 }
 
-/* The list sits where a home's panel does, just under it: opening a home from
-   the list covers it, and closing that home is the way back to the list. */
+/* The list takes the place a home's panel does, so one replaces the other.
+   Stacked, pressing Favorites with a home open opened the list underneath it,
+   and nothing visibly happened. */
 function openFavorites() {
   if (!favoritesOn()) return;
+  if (!detail.hidden) closeDetail();
   document.getElementById("favorites").hidden = false;
   document.getElementById("view-favorites").classList.add("active");
   renderFavoritesList();
