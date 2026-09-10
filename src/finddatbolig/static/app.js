@@ -105,6 +105,7 @@ const state = {
   busRoutes: null,
   keywords: false,    // has the sales text been fetched and attached?
   loadFailed: false,  // a data file did not arrive; do not blame the database
+  favorites: null,    // starred homes; null on a device that is not whitelisted
 };
 
 /* Esri's canvas has no tiles past z16, but a street at z16 is still a street
@@ -1145,7 +1146,10 @@ function showDetail(caseId) {
   state.selected = l;
   detail.hidden = false;
   detail.innerHTML = `
-    <button class="detail-close" id="detail-close">Close</button>
+    <div class="detail-actions">
+      ${starButton(l.case_id)}
+      <button class="detail-close" id="detail-close">Close</button>
+    </div>
     ${l.image_url ? `<img class="detail-img" src="${esc(l.image_url)}" alt="">` : ""}
     <div class="detail-body">
       <p class="detail-price">${kr(l.price)}</p>
@@ -1179,9 +1183,391 @@ function showDetail(caseId) {
     </div>`;
 
   document.getElementById("detail-close").onclick = closeDetail;
+  if (favoritesOn()) {
+    document.getElementById("detail-star").onclick = () => toggleFavorite(l.case_id);
+  }
 
   focusListing(l);
   showBusesNear(l.lat, l.lon);
+}
+
+/* ---------- favorites ---------- */
+
+/* Starred homes live in a secret Gist on the owner's GitHub account, so the
+   list follows them from the desktop to the phone. Pages cannot store
+   anything - it only serves files - so GitHub's API is the backend, called
+   from the browser with a token pasted in once per device.
+
+   Having that token is what whitelists a device. Without one there is no star
+   and no list, and GitHub is never asked anything. Hiding the star is only
+   manners; the token is the lock, since the Gist cannot be read or written
+   without it. */
+
+const FAVORITES_FILE = "finddatbolig-favorites.json";
+const GITHUB_API = "https://api.github.com";
+
+/* Namespaced: every Pages project on this account is one origin, and so
+   shares one localStorage. */
+const FAV_TOKEN = "fdb.favorites.token";
+const FAV_GIST = "fdb.favorites.gist";
+const FAV_LIST = "fdb.favorites.list";
+const FAV_UNSAVED = "fdb.favorites.unsaved";
+
+/* Enough to recognise a home in the list and get back to its listing, without
+   copying all forty columns into a file meant to be read. */
+const FAVORITE_FIELDS = [
+  "case_id", "address", "zip_code", "city", "address_type", "price",
+  "housing_area", "rooms", "image_url", "case_url", "lat", "lon",
+];
+
+function favoriteSnapshot(l, starredAt = new Date().toISOString()) {
+  const snapshot = Object.fromEntries(FAVORITE_FIELDS.map(k => [k, l[k] ?? null]));
+  snapshot.starred_at = starredAt;
+  return snapshot;
+}
+
+// Storage can throw outright (private modes, blocked site data).
+const stored = key => { try { return localStorage.getItem(key); } catch { return null; } };
+const store = (key, value) => {
+  try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, value); }
+  catch {}
+};
+
+const favoritesOn = () => state.favorites != null;
+const isFavorite = caseId =>
+  favoritesOn() && state.favorites.some(f => f.case_id === caseId);
+
+async function github(path, token, options = {}) {
+  const r = await fetch(GITHUB_API + path, {
+    ...options,
+    /* GitHub marks its answers cacheable for a minute, which would show this
+       device a list another device has already changed. */
+    cache: "no-store",
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+  });
+  if (!r.ok) {
+    const err = new Error(`GitHub answered ${r.status} for ${path}`);
+    err.status = r.status;
+    throw err;
+  }
+  return r.json();
+}
+
+/* The Gist is found by its file name rather than handed over by id, so a new
+   device needs the token and nothing else. The first device makes it. */
+async function findFavoritesGist(token) {
+  const PER_PAGE = 100;
+  for (let page = 1; ; page++) {
+    const gists = await github(`/gists?per_page=${PER_PAGE}&page=${page}`, token);
+    const ours = gists.find(g => g.files && g.files[FAVORITES_FILE]);
+    if (ours) return ours.id;
+    if (gists.length < PER_PAGE) break;
+  }
+  const made = await github("/gists", token, {
+    method: "POST",
+    body: JSON.stringify({
+      description: "FindDatBolig favorites",
+      public: false,
+      files: { [FAVORITES_FILE]: { content: "[]" } },
+    }),
+  });
+  return made.id;
+}
+
+async function readFavoritesGist(token, id) {
+  const gist = await github(`/gists/${id}`, token);
+  const file = gist.files && gist.files[FAVORITES_FILE];
+  const list = file ? JSON.parse(file.content || "[]") : [];
+  return Array.isArray(list) ? list : [];
+}
+
+function writeFavoritesGist(token, id, list) {
+  return github(`/gists/${id}`, token, {
+    method: "PATCH",
+    body: JSON.stringify({
+      files: { [FAVORITES_FILE]: { content: JSON.stringify(list, null, 2) } },
+    }),
+  });
+}
+
+/* The weekly check. The listings are rebuilt every Monday, so a favorite that
+   is no longer among them has been sold or withdrawn, and goes. One that is
+   still there takes this week's figures and keeps the day it was starred.
+
+   Only against homes that actually arrived: an empty list means the download
+   failed, and pruning against it would throw away every favorite at once. */
+function pruneFavorites(list, all) {
+  if (!all.length) return list;
+  const byId = new Map(all.map(l => [l.case_id, l]));
+  return list
+    .filter(f => byId.has(f.case_id))
+    .map(f => favoriteSnapshot(byId.get(f.case_id), f.starred_at));
+}
+
+function keepFavorites(list) {
+  state.favorites = list;
+  store(FAV_LIST, JSON.stringify(list));
+  renderFavorites();
+}
+
+/* Called once at startup. The copy this device kept goes on screen straight
+   away, and GitHub's answer replaces it when it comes. */
+async function startFavorites() {
+  const token = stored(FAV_TOKEN);
+  if (!token) {
+    renderFavorites();
+    return;
+  }
+  let local = [];
+  try { local = JSON.parse(stored(FAV_LIST) || "[]"); } catch {}
+  keepFavorites(Array.isArray(local) ? local : []);
+  try {
+    await syncFavorites(token);
+  } catch (err) {
+    favoritesFailed(err);
+  }
+}
+
+async function syncFavorites(token) {
+  let id = stored(FAV_GIST) || await findFavoritesGist(token);
+  let remote;
+  try {
+    remote = await readFavoritesGist(token, id);
+  } catch (err) {
+    if (err.status !== 404) throw err;
+    // Deleted on GitHub. Find or make another rather than fail on this id forever.
+    id = await findFavoritesGist(token);
+    remote = await readFavoritesGist(token, id);
+  }
+  store(FAV_GIST, id);
+
+  /* A change this device could not save last time is newer than anything
+     GitHub has. Otherwise GitHub is the list, since another device may have
+     changed it since. */
+  const unsaved = Boolean(stored(FAV_UNSAVED));
+  const list = pruneFavorites(unsaved ? state.favorites : remote, state.all);
+  keepFavorites(list);
+  if (unsaved || JSON.stringify(list) !== JSON.stringify(remote)) await saveFavorites();
+}
+
+/* Saves run one after another, and each writes whatever the list is by the
+   time it runs - so a save that a newer one has overtaken has nothing left to
+   do. The unsaved mark is set before the write and cleared only by the save
+   that wrote the newest list, so closing the page mid-save still leaves a
+   mark for next time. */
+let favoritesSaving = Promise.resolve();
+let favoritesVersion = 0;
+
+function saveFavorites() {
+  const version = ++favoritesVersion;
+  store(FAV_UNSAVED, "1");
+  favoritesSaving = favoritesSaving.then(async () => {
+    if (version !== favoritesVersion) return;
+    const token = stored(FAV_TOKEN), id = stored(FAV_GIST);
+    if (!token || !id || !favoritesOn()) return;
+    try {
+      await writeFavoritesGist(token, id, state.favorites);
+      if (version === favoritesVersion) store(FAV_UNSAVED, null);
+    } catch (err) {
+      favoritesFailed(err, "Could not save your favorites to GitHub. This device "
+                           + "kept them and will save them next time.");
+    }
+  });
+  return favoritesSaving;
+}
+
+function favoritesFailed(err, message) {
+  if (err.status === 401) {
+    // Revoked or expired: this device is no longer on the list.
+    turnOffFavorites();
+    setStatus("GitHub no longer accepts this device's token, so favorites are "
+              + "off here. Open the page with #favorites-setup to add a new one.");
+    return;
+  }
+  console.warn("favorites:", err);
+  if (message) setStatus(message);
+}
+
+function toggleFavorite(caseId) {
+  if (!favoritesOn()) return Promise.resolve();
+  if (isFavorite(caseId)) {
+    keepFavorites(state.favorites.filter(f => f.case_id !== caseId));
+  } else {
+    const l = state.all.find(x => x.case_id === caseId);
+    if (!l) return Promise.resolve();
+    keepFavorites([...state.favorites, favoriteSnapshot(l)]);
+  }
+  return saveFavorites();
+}
+
+/* Checks the token by using it: finding or making the Gist is the first thing
+   it has to be able to do, so a token that cannot is refused before it is
+   kept. */
+async function setupFavorites(raw) {
+  const token = String(raw ?? "").trim();
+  if (!token) return { ok: false, message: "Paste a token first." };
+  let id;
+  try {
+    id = await findFavoritesGist(token);
+  } catch (err) {
+    return {
+      ok: false,
+      message: err.status === 401 ? "GitHub did not accept that token."
+        : err.status === 403 || err.status === 404
+          ? "That token cannot use Gists. Give it Gists: read and write."
+        : "Could not reach GitHub. Try again.",
+    };
+  }
+  store(FAV_TOKEN, token);
+  store(FAV_GIST, id);
+  await startFavorites();
+  return { ok: true, message: "Open a home and press the star to save it." };
+}
+
+function turnOffFavorites() {
+  for (const key of [FAV_TOKEN, FAV_GIST, FAV_LIST, FAV_UNSAVED]) store(key, null);
+  state.favorites = null;
+  closeFavorites();
+  renderFavorites();
+}
+
+const STAR_SVG =
+  `<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">` +
+  `<path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>`;
+
+function starButton(caseId) {
+  if (!favoritesOn()) return "";
+  const on = isFavorite(caseId);
+  return `<button class="detail-star" id="detail-star" aria-pressed="${on}"
+            title="${on ? "Remove from favorites" : "Save to favorites"}"
+            aria-label="Favorite">${STAR_SVG}</button>`;
+}
+
+/* Everything that shows the list follows it from here: the button with its
+   count, the star of the home that is open, and the list if it is open. */
+function renderFavorites() {
+  const on = favoritesOn();
+  const button = document.getElementById("view-favorites");
+  button.hidden = !on;
+  if (on) {
+    const n = state.favorites.length;
+    button.innerHTML = `Favorites${n ? ` <span class="n">${n}</span>` : ""}`;
+  }
+
+  const star = document.getElementById("detail-star");
+  if (star && state.selected) {
+    const pressed = isFavorite(state.selected.case_id);
+    star.setAttribute("aria-pressed", String(pressed));
+    star.title = pressed ? "Remove from favorites" : "Save to favorites";
+  }
+
+  if (!document.getElementById("favorites").hidden) renderFavoritesList();
+}
+
+function renderFavoritesList() {
+  const panel = document.getElementById("favorites");
+  // Newest first: the one just starred is the one being looked for.
+  const items = [...(state.favorites || [])].reverse().map(f => `
+    <li class="fav" data-id="${esc(f.case_id)}">
+      ${f.image_url ? `<img class="fav-img" src="${esc(f.image_url)}" alt="">`
+                    : `<div class="fav-img"></div>`}
+      <div>
+        <p class="fav-price">${kr(f.price)}</p>
+        <p class="fav-addr">${esc(f.address || "")}, ${esc(f.zip_code || "")} ${esc(f.city || "")}</p>
+        <p class="fav-addr">${num(f.housing_area)} m² &middot; ${num(f.rooms)} rooms</p>
+        <div class="fav-actions">
+          ${f.case_url ? `<a href="${esc(f.case_url)}" target="_blank" rel="noopener">Open at the agent</a>` : ""}
+          <button class="fav-remove" data-id="${esc(f.case_id)}">Remove</button>
+        </div>
+      </div>
+    </li>`).join("");
+
+  panel.innerHTML = `
+    <div class="detail-actions">
+      <button class="detail-close" id="favorites-close">Close</button>
+    </div>
+    <div class="detail-body">
+      <h2 class="eyebrow fav-title">Favorites</h2>
+      ${items ? `<ul class="fav-list">${items}</ul>`
+              : `<p class="fav-empty">Nothing starred yet. Open a home and press the star to keep it here.</p>`}
+    </div>`;
+
+  document.getElementById("favorites-close").onclick = closeFavorites;
+  panel.querySelectorAll(".fav").forEach(li => {
+    li.onclick = e => {
+      // The link and the remove button do their own thing, not open the home.
+      if (e.target.closest("a, button")) return;
+      showDetail(li.dataset.id);
+    };
+  });
+  panel.querySelectorAll(".fav-remove").forEach(b => {
+    b.onclick = () => toggleFavorite(b.dataset.id);
+  });
+}
+
+/* The list sits where a home's panel does, just under it: opening a home from
+   the list covers it, and closing that home is the way back to the list. */
+function openFavorites() {
+  if (!favoritesOn()) return;
+  document.getElementById("favorites").hidden = false;
+  document.getElementById("view-favorites").classList.add("active");
+  renderFavoritesList();
+}
+
+function closeFavorites() {
+  document.getElementById("favorites").hidden = true;
+  document.getElementById("view-favorites").classList.remove("active");
+}
+
+function openFavoritesSetup() {
+  const on = favoritesOn();
+  document.getElementById("fav-setup").hidden = false;
+  document.getElementById("fav-setup-off").hidden = on;
+  document.getElementById("fav-setup-on").hidden = !on;
+  document.getElementById("fav-setup-msg").textContent = "";
+  if (!on) document.getElementById("fav-token").focus();
+}
+
+function closeFavoritesSetup() {
+  document.getElementById("fav-setup").hidden = true;
+  document.getElementById("fav-token").value = "";
+}
+
+/* The only way in: nothing on the page links here, so a visitor never sees a
+   box asking for a token they could not have. */
+function favoritesHashChanged() {
+  if (location.hash === "#favorites-setup") openFavoritesSetup();
+}
+
+function wireFavorites() {
+  document.getElementById("view-favorites").onclick = () =>
+    document.getElementById("favorites").hidden ? openFavorites() : closeFavorites();
+
+  const msg = document.getElementById("fav-setup-msg");
+  document.getElementById("fav-setup-form").onsubmit = async e => {
+    e.preventDefault();
+    msg.textContent = "Checking with GitHub…";
+    const result = await setupFavorites(document.getElementById("fav-token").value);
+    msg.textContent = result.message;
+    if (result.ok) {
+      document.getElementById("fav-token").value = "";
+      document.getElementById("fav-setup-off").hidden = true;
+      document.getElementById("fav-setup-on").hidden = false;
+    }
+  };
+  document.getElementById("fav-turn-off").onclick = () => {
+    turnOffFavorites();
+    openFavoritesSetup();
+    msg.textContent = "Favorites are off for this device. The Gist is still on GitHub.";
+  };
+  document.getElementById("fav-setup-close").onclick = closeFavoritesSetup;
+  // A click on the dimmed page around the box, not on the box.
+  document.getElementById("fav-setup").onclick = e => {
+    if (e.target.id === "fav-setup") closeFavoritesSetup();
+  };
+
+  window.addEventListener("hashchange", favoritesHashChanged);
+  favoritesHashChanged();
 }
 
 /* ---------- table view ---------- */
@@ -1277,6 +1663,12 @@ async function init() {
       ? "Could not load the homes. Reload the page to try again."
       : "Could not load the filters. Reload the page to try again.");
   }
+
+  /* Not awaited: GitHub answering slowly is no reason to hold up the map. It
+     runs after the homes arrive because the weekly check is made against
+     them. */
+  wireFavorites();
+  startFavorites();
 
   /* The build writes one rectangle of the country and nothing outside it, so
      the map opens on that rectangle: no panning out to a coastline with no
@@ -1397,9 +1789,12 @@ async function init() {
     // Never steal a key from someone typing in a filter box.
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
 
+    // One thing at a time, from whatever is on top.
     if (e.key === "Escape") {
-      if (!document.getElementById("table-view").hidden) setTableView(false);
-      else closeDetail();
+      if (!document.getElementById("fav-setup").hidden) closeFavoritesSetup();
+      else if (!document.getElementById("table-view").hidden) setTableView(false);
+      else if (!detail.hidden) closeDetail();
+      else closeFavorites();
       return;
     }
     if (typing || e.metaKey || e.ctrlKey || e.altKey) return;

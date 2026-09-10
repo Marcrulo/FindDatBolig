@@ -20,7 +20,7 @@ STATIC = ROOT / "src/finddatbolig/static"
 @pytest.mark.parametrize(
     "suite",
     ["app.test.mjs", "init.test.mjs", "filter.test.mjs", "buses.test.mjs",
-     "noise.test.mjs", "keywords.test.mjs"],
+     "noise.test.mjs", "keywords.test.mjs", "favorites.test.mjs"],
 )
 def test_the_browser_code_passes_its_own_checks(suite):
     result = subprocess.run(

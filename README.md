@@ -118,6 +118,40 @@ as does the close button, or `Escape`.
 
 Keyboard: `/` jumps to the search box, `Escape` closes whatever is open.
 
+## Favorites
+
+On a whitelisted device, a home's panel has a star next to its close button,
+and a Favorites button beside Table lists everything starred - photo, price,
+address, size and a link to the agent. A home that drops out of the listings
+has been sold or withdrawn, and is dropped from the favorites the first time
+the site is opened after the Monday rebuild.
+
+Pages only serves files, so the favorites cannot live on the site. They live
+in a secret Gist on your GitHub account, `finddatbolig-favorites.json`, which
+the browser reads and writes through GitHub's API. That is also what makes
+them the same on every device.
+
+The whitelist is a GitHub token. A device without one shows no star and no
+Favorites button, and never talks to GitHub. To add a device:
+
+1. On GitHub: Settings → Developer settings → Personal access tokens →
+   Fine-grained tokens → Generate new token. Name it after the device
+   (`FindDatBolig – phone`), and give it one permission, **Gists: Read and
+   write**, under account permissions.
+2. On the device, open
+   [marcrulo.github.io/FindDatBolig/#favorites-setup](https://marcrulo.github.io/FindDatBolig/#favorites-setup)
+   and paste the token. The first device creates the Gist; every later one
+   finds it by its file name.
+
+One token per device makes GitHub's token page the list of whitelisted
+devices: deleting a token takes that device off, and nothing else. A token
+that expires or is deleted turns favorites off on its device the next time
+the page opens.
+
+The token is kept in the browser's localStorage, which every Pages site
+under `marcrulo.github.io` shares. That is why it gets the Gists permission
+and nothing more.
+
 Open a home and its nearest stations are listed closest first, whichever system
 they belong to — that, and not the operator, is what decides which one you
 would actually walk to. Only stations within 5 km are named: four of them

@@ -54,9 +54,11 @@ export function loadApp(exportNames) {
   globalThis.setTimeout = () => 0;
   globalThis.CSS = { escape: (s) => s };
   globalThis.Option = function () {};
-  // Leaflet: anything you do to it returns something you can keep doing it to.
+  /* Leaflet: anything you do to it returns something you can keep doing it to.
+     Arithmetic included - Math.max(map.getZoom(), 15) has to get a number. */
   const leaflet = new Proxy(function () {}, {
-    get: () => leaflet, apply: () => leaflet, construct: () => leaflet,
+    get: (_, key) => (key === Symbol.toPrimitive ? () => 0 : leaflet),
+    apply: () => leaflet, construct: () => leaflet,
   });
   globalThis.L = leaflet;
 

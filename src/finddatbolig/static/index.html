@@ -162,6 +162,8 @@
   <div class="view-toggle">
     <button id="filters-toggle" class="only-narrow">Filters</button>
     <button id="view-table">Table</button>
+    <!-- Only on a device with a GitHub token; app.js shows it. -->
+    <button id="view-favorites" hidden>Favorites</button>
     <select id="sort" hidden>
       <option value="price">Price, low to high</option>
       <option value="price:desc">Price, high to low</option>
@@ -183,6 +185,28 @@
 </main>
 
 <aside id="detail" hidden></aside>
+<aside id="favorites" hidden></aside>
+
+<!-- Reached only by opening the page at #favorites-setup: nothing links here. -->
+<div id="fav-setup" class="fav-setup" hidden role="dialog" aria-modal="true"
+     aria-labelledby="fav-setup-title">
+  <form id="fav-setup-form" class="fav-setup-card">
+    <h2 id="fav-setup-title" class="eyebrow">Favorites on this device</h2>
+    <div id="fav-setup-off">
+      <p>Paste a GitHub token with <strong>Gists: read and write</strong>. It stays
+         in this browser and is only ever sent to GitHub.</p>
+      <input type="password" id="fav-token" autocomplete="off" spellcheck="false"
+             placeholder="github_pat_…" aria-label="GitHub token">
+      <button type="submit" class="fav-primary">Turn on</button>
+    </div>
+    <div id="fav-setup-on" hidden>
+      <p>Favorites are on for this device.</p>
+      <button type="button" id="fav-turn-off">Turn off on this device</button>
+    </div>
+    <p id="fav-setup-msg" class="fav-setup-msg" aria-live="polite"></p>
+    <button type="button" id="fav-setup-close" class="ghost">Close</button>
+  </form>
+</div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>

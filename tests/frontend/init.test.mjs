@@ -74,7 +74,10 @@ const media = { matches: false, addEventListener(_type, fn) { media.fired.push(f
                 removeEventListener() {}, fired: [] };
 globalThis.matchMedia = () => media;
 globalThis.window = globalThis;
-globalThis.location = { search: "" };
+globalThis.addEventListener = () => {};
+/* Opened the way a device is whitelisted, so startup is what has to notice
+   and show the setup box - nothing else on the page leads to it. */
+globalThis.location = { search: "", hash: "#favorites-setup" };
 globalThis.history = { replaceState() {} };
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 globalThis.setTimeout = (fn) => { if (fn) fn(); return 0; };
@@ -128,6 +131,9 @@ function report(name, fn) {
   try { fn(); console.log(`ok   ${name}`); }
   catch (e) { failed++; console.log(`FAIL ${name}\n     ${e.message}`); }
 }
+
+// Shut, the way index.html has it, so only startup can open it.
+registry["fav-setup"] = Object.assign(node(), { hidden: true });
 
 try {
   exported = await run();
@@ -216,6 +222,17 @@ const checks = {
   "the text is fetched once, not once per search"() {
     const times = asked.filter((u) => u === "data/search.json").length;
     assert.strictEqual(times, 1, `fetched the text ${times} times`);
+  },
+  "a device with no token asks GitHub nothing at startup"() {
+    // No token is what keeps a visitor off the whitelist, and off GitHub's API.
+    const github = asked.filter((u) => u.includes("api.github.com"));
+    assert.deepStrictEqual(github, [], `asked GitHub for ${JSON.stringify(github)}`);
+    assert.strictEqual(registry["view-favorites"].hidden, true,
+      "offered Favorites to a device with no token");
+  },
+  "opening the page at #favorites-setup shows the setup box"() {
+    assert.strictEqual(registry["fav-setup"].hidden, false,
+      "the setup address was ignored at startup");
   },
   "it asks for the homes once, as a file"() {
     assert.ok(asked.includes("data/listings.json"),
