@@ -616,13 +616,23 @@ async function load() {
   else explainEmptyResult();
 }
 
-function setStatus(html) {
+/* A message that has to outlive the next query. The favorites token being
+   refused is the one case: it lands while the first query of the visit is
+   still running, and that query ends by clearing the box - which left the
+   reader with no star, no button, and no reason for either. */
+let stickyStatus = "";
+
+function setStatus(html, { sticky = false } = {}) {
+  if (sticky) stickyStatus = html;
   const el = document.getElementById("status");
   el.innerHTML = html;
   el.hidden = false;
 }
 
-function clearStatus() { document.getElementById("status").hidden = true; }
+function clearStatus() {
+  if (stickyStatus) return setStatus(stickyStatus);
+  document.getElementById("status").hidden = true;
+}
 
 /* When nothing matches, work out which single filter is doing the damage by
    asking what the result would be without each one in turn. "No results" on
@@ -1382,7 +1392,8 @@ function favoritesFailed(err, message) {
     // Revoked or expired: this device is no longer on the list.
     turnOffFavorites();
     setStatus("GitHub no longer accepts this device's token, so favorites are "
-              + "off here. Open the page with #favorites-setup to add a new one.");
+              + "off here. Open the page with #favorites-setup and paste a new "
+              + "classic token with the gist scope.", { sticky: true });
     return;
   }
   console.warn("favorites:", err);
@@ -1413,19 +1424,22 @@ async function setupFavorites(raw) {
   } catch (err) {
     return {
       ok: false,
-      message: err.status === 401 ? "GitHub did not accept that token."
-        : err.status === 403 || err.status === 404
-          ? "That token cannot use Gists. Give it Gists: read and write."
+      message: err.status === 401 || err.status === 403 || err.status === 404
+        ? "GitHub did not accept that token for Gists. It has to be a classic "
+          + "token with the gist scope; a fine-grained token cannot use Gists."
         : "Could not reach GitHub. Try again.",
     };
   }
   store(FAV_TOKEN, token);
   store(FAV_GIST, id);
+  stickyStatus = "";
+  clearStatus();
   await startFavorites();
   return { ok: true, message: "Open a home and press the star to save it." };
 }
 
 function turnOffFavorites() {
+  stickyStatus = "";
   for (const key of [FAV_TOKEN, FAV_GIST, FAV_LIST, FAV_UNSAVED]) store(key, null);
   state.favorites = null;
   closeFavorites();

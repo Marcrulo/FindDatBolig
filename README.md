@@ -135,9 +135,13 @@ The whitelist is a GitHub token. A device without one shows no star and no
 Favorites button, and never talks to GitHub. To add a device:
 
 1. On GitHub: Settings → Developer settings → Personal access tokens →
-   Fine-grained tokens → Generate new token. Name it after the device
-   (`FindDatBolig – phone`), and give it one permission, **Gists: Read and
-   write**, under account permissions.
+   **Tokens (classic)** → Generate new token (classic). Name it
+   (`FindDatBolig favorites`), and tick one scope: **gist**.
+
+   It has to be a classic token. The Gists API is one of the features
+   fine-grained tokens do not cover - gists are not in their permission list
+   at all - so a fine-grained token is refused however it is scoped. The
+   setup box says so if you paste one.
 2. On the device, open
    [marcrulo.github.io/FindDatBolig/#favorites-setup](https://marcrulo.github.io/FindDatBolig/#favorites-setup)
    and paste the token. The first device creates the Gist; every later one

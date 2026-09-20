@@ -101,7 +101,7 @@ function memoryStorage(initial = {}) {
    device coming back next week. */
 function boot({ hub = fakeGitHub(), storage = memoryStorage(), homes = HOMES } = {}) {
   const app = loadApp(["state", "favoriteSnapshot", "startFavorites", "setupFavorites",
-                       "toggleFavorite", "isFavorite", "turnOffFavorites", "showDetail",
+                       "toggleFavorite", "isFavorite", "turnOffFavorites", "showDetail", "load",
                        "openFavorites", "favoritesHashChanged"]);
   globalThis.fetch = hub.fetch;
   globalThis.localStorage = storage;
@@ -346,6 +346,20 @@ const tests = {
     app.openFavorites();
     assert.strictEqual(dom("favorites").hidden, false, "the list did not open");
     assert.strictEqual(dom("detail").hidden, true, "the home stayed open over the list");
+  },
+
+  /* The 401 path says why favorites went away. It has to survive the query
+     that runs right after startup, which ends by clearing the status box -
+     otherwise the reader is left with no star, no button and no reason. */
+  async "the reason favorites switched off outlives the first query"() {
+    const hub = fakeGitHub({ gists: [gistWith([star("a")])] });
+    const { app } = boot({ hub, storage: whitelisted({ "fdb.favorites.token": "revoked" }) });
+    await app.startFavorites();
+    const said = String(dom("status").innerHTML);
+    assert.match(said, /token/i, "said nothing about the token");
+    await app.load();
+    assert.strictEqual(dom("status").hidden, false, "the reason was wiped by the query");
+    assert.match(String(dom("status").innerHTML), /token/i, "a different message replaced it");
   },
 
   async "the list escapes what came from outside"() {
