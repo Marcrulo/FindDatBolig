@@ -9,7 +9,7 @@ import { loadApp, dom } from "./harness.mjs";
 
 const app = loadApp(["matchesFilters", "queryListings", "params",
                      "restoreFromUrl", "NOISE_DB", "NOISE_ANY_STEP",
-                     "SORTABLE_KEYS"]);
+                     "SORTABLE_KEYS", "clearKeys"]);
 
 /* One home per band, plus one the grid never covered. */
 const HOMES = [
@@ -93,6 +93,20 @@ const tests = {
     dom("noise_max").value = "1";
     app.restoreFromUrl();
     assert.strictEqual(dom("noise_max").value, String(app.NOISE_ANY_STEP));
+  },
+
+  "removing the noise filter clears it rather than tightening it"() {
+    // The chip over the map and the empty-state suggestion both clear a
+    // filter by its keys. Step 0 is "any" on every other slider, but here it
+    // is the strictest setting, so resetting to 0 turned "remove the noise
+    // filter" into "at most 55 dB".
+    dom("noise_max").type = "range";
+    dom("noise_max").value = "2";
+    app.clearKeys(["noise_max"]);
+    // A real input hands its value back as a string; the stub keeps what it
+    // was given.
+    assert.strictEqual(String(dom("noise_max").value), String(app.NOISE_ANY_STEP));
+    assert.strictEqual(app.params().get("noise_max"), null);
   },
 
   "noise is sortable"() {

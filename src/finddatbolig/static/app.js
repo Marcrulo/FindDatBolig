@@ -262,6 +262,12 @@ const RANGE_FILTERS = [
 const NOISE_DB = [55, 60, 65, 70, 75, 0];
 const NOISE_ANY_STEP = NOISE_DB.length - 1;
 
+/* Where each slider sets no limit. 0 for all of them but noise, whose "any"
+   is at the far right - so anything that resets a slider asks here rather
+   than assuming 0, which on the noise slider is the strictest setting. */
+const ANY_STEP = { noise_max: NOISE_ANY_STEP };
+const anyStep = id => ANY_STEP[id] ?? 0;
+
 /* The water sliders are floors - "dry through at least this much" - so they
    open at "any" on the left like the other floors, and each step to the
    right is one mapped scenario more. The URL carries the amount. */
@@ -785,7 +791,7 @@ function clearKeys(keys) {
     const el = document.getElementById(key);
     if (!el) continue;
     if (el.type === "checkbox") el.checked = false;
-    else if (el.type === "range") { el.value = 0; el.dispatchEvent(new Event("input")); }
+    else if (el.type === "range") { el.value = anyStep(key); el.dispatchEvent(new Event("input")); }
     else el.value = "";
   }
 }
@@ -1850,10 +1856,9 @@ async function init() {
   document.getElementById("reset").onclick = () => {
     document.querySelectorAll("#filters input").forEach(i => {
       if (i.type === "checkbox") i.checked = false;
-      else if (i.type === "range") i.value = 0;
+      else if (i.type === "range") i.value = anyStep(i.id);
       else i.value = "";
     });
-    document.getElementById("noise_max").value = NOISE_ANY_STEP;
     Object.values(chosen).forEach(s => s.clear());
     document.querySelectorAll(".chip").forEach(c => c.setAttribute("aria-pressed", "false"));
     document.querySelectorAll(".slider output").forEach(o => { o.textContent = "any"; });
