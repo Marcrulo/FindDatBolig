@@ -9,7 +9,7 @@ import { loadApp, dom } from "./harness.mjs";
 
 const app = loadApp(["matchesFilters", "queryListings", "params",
                      "restoreFromUrl", "RAIN_MM", "SEA_M", "SORTABLE_KEYS",
-                     "sortListings", "showWash"]);
+                     "sortListings", "showWash", "paintSteps"]);
 
 const HOMES = [
   { case_id: "dry", rain_mm: 0, sea_m: 0 },
@@ -109,6 +109,22 @@ const tests = {
     app.showWash("sea");
     assert.deepStrictEqual(
       ["noise", "rain", "sea"].map(n => dom(`layer-${n}`).checked), [false, false, true]);
+  },
+
+  "the none radio is chosen exactly when no wash is shown"() {
+    app.showWash("rain");
+    assert.strictEqual(dom("layer-none").checked, false);
+    app.showWash(null);
+    assert.strictEqual(dom("layer-none").checked, true);
+  },
+
+  "a slider's steps are coloured in order, with any left empty"() {
+    const input = { style: { setProperty(k, v) { this[k] = v; } } };
+    app.paintSteps(input, [null, "#111111", "#222222"]);
+    const track = input.style["--band-track"];
+    assert.ok(track.startsWith("transparent 0 "), track);
+    assert.ok(track.indexOf("#111111") < track.indexOf("#222222"), track);
+    assert.ok(track.endsWith("100%"), track);
   },
 
   "switching the shown wash off leaves none"() {

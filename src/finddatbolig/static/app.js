@@ -179,6 +179,7 @@ const seaLayer = L.layerGroup();
 const WASHES = [["noise", noiseLayer], ["rain", rainLayer], ["sea", seaLayer]];
 
 function showWash(name) {
+  document.getElementById("layer-none").checked = !name;
   for (const [n, layer] of WASHES) {
     const on = n === name;
     document.getElementById(`layer-${n}`).checked = on;
@@ -938,32 +939,42 @@ async function loadNoise() {
   const meta = await fetchJson("data/geo/noise.json");
   if (!meta || !meta.bounds) return;
 
-  L.imageOverlay("data/geo/noise.png", meta.bounds, {
+  // meta.image carries a fingerprint of the picture, so a cached one cannot
+  // be stretched over bounds that were written for another.
+  L.imageOverlay(`data/geo/${meta.image || "noise.png"}`, meta.bounds, {
     opacity: 0.62,
     pane: "wash",
     className: "wash-overlay",
   }).addTo(noiseLayer);
 
-  /* The slider is given the same colours as the wash, in hard steps: it
-     stops on bands, so a gradient would promise positions it does not have.
-     The last step is "any", which is not a band and is not coloured.
-
-     The bands are laid out where the thumb actually goes, which is not where
-     equal slices of the track would put them. A range input's thumb travels
-     from half its own width in to half its width from the far end, so its
-     centres sit at 0, 20, 40, 60, 80 and 100 per cent of *that* run - and
-     six equal blocks of the track would have their centres at 8.3, 25, 41.7
-     and so on. Every notch would sit off its own colour, the ends worst. So
-     each boundary is drawn halfway between two thumb centres instead. */
-  const steps = NOISE_DB.length;
-  const at = i => `calc(var(--noise-thumb) / 2 + (100% - var(--noise-thumb))` +
-                  ` * ${((i + 0.5) / (steps - 1)).toFixed(5)})`;
-  const track = meta.legend.map((step, i) =>
-    `${esc(step.colour)} ${i === 0 ? "0" : at(i - 1)} ${at(i)}`).join(", ");
-  document.getElementById("noise_max").style.setProperty(
-    "--noise-track", `${track}, transparent ${at(meta.legend.length - 1)} 100%`);
+  // The last step is "any", which is not a band and is not coloured.
+  paintSteps(document.getElementById("noise_max"),
+             [...meta.legend.map(step => step.colour), null]);
 
   document.getElementById("noise-legend").innerHTML = washLegend(meta.legend);
+}
+
+/* A slider is given the same colours as its wash, in hard steps: it stops on
+   bands, so a gradient would promise positions it does not have. `colours`
+   has one entry per step; null leaves that step empty, which is how "any"
+   is drawn.
+
+   The bands are laid out where the thumb actually goes, which is not where
+   equal slices of the track would put them. A range input's thumb travels
+   from half its own width in to half its width from the far end, so on the
+   noise slider its centres sit at 0, 20, 40, 60, 80 and 100 per cent of
+   *that* run - and six equal blocks of the track would have their centres
+   at 8.3, 25, 41.7 and so on. Every notch would sit off its own colour, the
+   ends worst. So each boundary is drawn halfway between two thumb centres
+   instead. */
+function paintSteps(input, colours) {
+  const steps = colours.length;
+  const at = i => `calc(var(--band-thumb) / 2 + (100% - var(--band-thumb))` +
+                  ` * ${((i + 0.5) / (steps - 1)).toFixed(5)})`;
+  const track = colours.map((colour, i) =>
+    `${colour ? esc(colour) : "transparent"} ${i === 0 ? "0" : at(i - 1)} ` +
+    `${i === steps - 1 ? "100%" : at(i)}`).join(", ");
+  input.style.setProperty("--band-track", track);
 }
 
 function washLegend(steps, caption) {
@@ -984,13 +995,20 @@ function washLegend(steps, caption) {
 async function loadFlood(name, layer) {
   const meta = await fetchJson(`data/geo/${name}.json`);
   if (!meta || !meta.bounds) return;
-  L.imageOverlay(`data/geo/${name}.png`, meta.bounds, {
+  L.imageOverlay(`data/geo/${meta.image || name + ".png"}`, meta.bounds, {
     opacity: 0.75,
     pane: "wash",
     className: "wash-overlay",
   }).addTo(layer);
   document.getElementById(`${name}-legend`).innerHTML =
     washLegend(meta.legend, meta.caption);
+
+  /* "any" first and uncoloured, then each scenario in its own colour: the
+     step asking for a home dry through 15 mm wears the 15 mm colour. */
+  const [key, , steps] = FLOOD_FILTERS.find(([k]) => k === `${name}_min`);
+  const colour = new Map(meta.legend.map(step => [step.value, step.colour]));
+  paintSteps(document.getElementById(key),
+             steps.map(amount => amount ? colour.get(amount) ?? null : null));
 }
 
 
@@ -1868,10 +1886,11 @@ async function init() {
   document.getElementById("sort").addEventListener("change", load);
 
 
+  // Radios: only the one being chosen fires, so it says which.
   for (const [name] of WASHES) {
-    document.getElementById(`layer-${name}`).onchange = e =>
-      showWash(e.target.checked ? name : null);
+    document.getElementById(`layer-${name}`).onchange = () => showWash(name);
   }
+  document.getElementById("layer-none").onchange = () => showWash(null);
   document.getElementById("layer-areas").onchange = e => {
     e.target.checked ? areaLayer.addTo(map) : map.removeLayer(areaLayer);
   };

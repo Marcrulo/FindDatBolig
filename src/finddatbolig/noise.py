@@ -28,12 +28,12 @@ import time
 import httpx
 
 try:
-    from PIL import Image, ImageChops, ImageFilter
+    from PIL import Image, ImageChops
 except ImportError:                                         # pragma: no cover
-    Image = ImageChops = ImageFilter = None
+    Image = ImageChops = None
 
 from . import raster
-from .config import DATA_DIR, GEO_DIR, VIEW_BBOX
+from .config import DATA_DIR, GEO_DIR, GRID_BBOX, VIEW_BBOX
 # Re-exported: they were written here first, and the noise layer is still the
 # reference for how they are used.
 from .raster import overlay_bounds, render_overlay, utm_extent  # noqa: F401
@@ -126,13 +126,7 @@ def fill_holes(bands, size: int = HOLE_FILL_PX):
     measured cell keeps the value it was given.
     """
     _require_pillow()
-    closed = (bands.filter(ImageFilter.MaxFilter(size))
-                   .filter(ImageFilter.MinFilter(size)))
-    # Where anything at all was drawn, keep it.
-    measured = bands.point(lambda band: 255 if band else 0)
-    filled = closed.copy()
-    filled.paste(bands, (0, 0), measured)
-    return filled
+    return raster.fill_gaps(bands, size)
 
 
 def loudest(bands: list) -> "Image.Image":
@@ -324,10 +318,11 @@ def fetch_layer(layer: str, origin: tuple, width: int, height: int,
     return canvas
 
 
-def run(bbox: tuple = VIEW_BBOX) -> dict:
+def run(bbox: tuple = VIEW_BBOX, grid_bbox: tuple = GRID_BBOX) -> dict:
     """Build the noise grid, the overlay and its description."""
     _require_pillow()
-    origin, width, height = utm_extent(bbox, RESOLUTION_M)
+    # The grid over its own fixed extent, the picture over the view.
+    origin, width, height = utm_extent(grid_bbox, RESOLUTION_M)
     print(f"  {width} x {height} cells of {RESOLUTION_M:.0f} m, "
           f"{len(LAYERS)} layers")
 
@@ -352,6 +347,7 @@ def run(bbox: tuple = VIEW_BBOX) -> dict:
     META_PATH.write_text(
         json.dumps({
             "bounds": overlay_bounds(bbox),
+            "image": raster.image_ref(OVERLAY_PATH),
             "legend": legend(),
             "attribution": ATTRIBUTION,
             "source": SOURCE_URL,

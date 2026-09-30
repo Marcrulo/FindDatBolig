@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -42,7 +43,7 @@ except ImportError:                                         # pragma: no cover
     Image = ImageChops = ImageFilter = None
 
 from . import raster
-from .config import DATA_DIR, GEO_DIR, VIEW_BBOX
+from .config import DATA_DIR, GEO_DIR, GRID_BBOX, VIEW_BBOX
 
 
 @dataclass(frozen=True)
@@ -61,9 +62,13 @@ class Flood:
     caption: str
     # About how many metres of ground one pixel of the overlay covers.
     overlay_ground_m: float
-    # How far the outline of the wash is smoothed, in overlay pixels; 0 for
-    # the outline exactly as the grid has it.
+    # How the picture is softened, in overlay pixels and never reaching the
+    # grid a home is filtered on: gaps up to `fill_px` across are closed from
+    # what surrounds them, the outline is smoothed by `outline_px`, and the
+    # shades inside are graded over `grade_px`.
+    fill_px: int = 0
     outline_px: float = 0.0
+    grade_px: float = raster.SMOOTH_PX
 
     @property
     def grid_path(self):
@@ -104,16 +109,19 @@ RAIN = Flood(
     unit="mm",
     scenarios=tuple((mm, f"bluespot_ekstremregn_0_{mm:03d}")
                     for mm in range(15, 151, 15)),
-    anchors=((205, 226, 245), (92, 150, 214), (16, 58, 128)),
+    # Pale blue through blue and violet to a deep red: water only in the
+    # largest scenario reads as a tint, water at the first as an alarm. A
+    # single blue ramp had too little between its steps to tell them apart.
+    anchors=((200, 226, 250), (84, 140, 232), (118, 62, 186), (178, 24, 78)),
     caption="Water collects from … mm of rain",
     # The pools are everywhere and small, and at 12.8 m the picture was
     # 3.6 MB of speckle. At the noise layer's 20 m it is softer and smaller,
     # and the grid a home is filtered on keeps its full 6.4 m.
     overlay_ground_m=20.0,
-    # And even at 20 m the outlines are a speckle of one-pixel puddles and
-    # pinholes. Smoothed at 0.8 px they read as pools; at 1.2 neighbouring
-    # pools start to merge into ones the model did not draw.
-    outline_px=0.8,
+    # Smoothed hard, on purpose: the picture is for seeing where the water
+    # is, not for counting puddles.
+    outline_px=1.4,
+    grade_px=2.5,
 )
 
 # Sixty-one layers exist, in 10 cm steps. A slider does not need them, and
@@ -131,6 +139,14 @@ SEA = Flood(
     # Twice the grid's cell: the water comes in large areas, and the coast
     # line is the detail worth keeping.
     overlay_ground_m=12.8,
+    # Lightly: the water comes in whole districts, and the dikes and dry
+    # knolls in it are detail worth keeping. What is not is the large
+    # buildings standing in it - a warehouse block fills most of the disc
+    # round it, so it reads dry and draws as a hole. Holes up to 5 px (about
+    # 64 m) are closed in the picture.
+    fill_px=5,
+    outline_px=1.0,
+    grade_px=2.0,
 )
 
 FLOODS = {f.name: f for f in (RAIN, SEA)}
@@ -151,7 +167,7 @@ RESOLUTION_M = 6.4
 TILE_M = TILE_PX * RESOLUTION_M
 
 
-def tile_range(bbox: tuple = VIEW_BBOX) -> tuple[int, int, int, int]:
+def tile_range(bbox: tuple = GRID_BBOX) -> tuple[int, int, int, int]:
     """The first and last tile column and row that cover a lat/lon box."""
     origin, width, height = raster.utm_extent(bbox, 1.0)
     col0 = int((origin[0] - MATRIX_ORIGIN[0]) // TILE_M)
@@ -230,10 +246,15 @@ def write_grid(path, image, origin, flood: Flood) -> None:
 def display_colours(flood: Flood) -> list[tuple[int, int, int]]:
     """One colour per severity, palest first, evenly along the anchors."""
     count = len(flood.scenarios)
-    per = raster.ramp(flood.anchors, per_band=count - 1)
-    # The ramp through three anchors at `count - 1` a stretch has
-    # 2 * (count - 1) + 1 entries; every other one lands evenly on the scale.
-    return per[::2]
+    span = len(flood.anchors) - 1
+    colours = []
+    for i in range(count):
+        at = i / (count - 1) * span
+        low = min(int(at), span - 1)
+        f = at - low
+        a, b = flood.anchors[low], flood.anchors[low + 1]
+        colours.append(tuple(round(a[k] + (b[k] - a[k]) * f) for k in range(3)))
+    return colours
 
 
 def legend(flood: Flood) -> list[dict]:
@@ -249,19 +270,43 @@ def legend(flood: Flood) -> list[dict]:
     ]
 
 
-def paint(severity, origin, bbox, flood: Flood, path) -> "Image.Image":
-    """Render and save the overlay.
+def reading(severity, levels: int):
+    """What a home standing on each cell would read, as a severity.
 
-    Widened by a cell first, because the overlay is coarser than the grid
-    and nearest-neighbour would drop a pool one cell across as often as it
-    kept it.
+    The same rule the filter applies - a quarter of the ground round the
+    home wet - worked out everywhere at once, so the map cannot say a street
+    floods where the filter says its homes are dry. Drawing the raw grid
+    did: at 15 mm there is a puddle in nearly every hollow, and widened and
+    smoothed enough to look like water they merged into a blanket over the
+    whole city.
+
+    The disc round a home becomes a square of the same area, which is what
+    a box blur averages over; the difference is its corners.
     """
-    widened = severity.filter(ImageFilter.MaxFilter(3))
-    overlay = raster.render_overlay(widened, origin, RESOLUTION_M, bbox,
+    side = math.sqrt(math.pi) * SAMPLE_RADIUS_M / RESOLUTION_M
+    radius = (side - 1) / 2
+    need = round(WET_SHARE * 255)
+    out = Image.new("L", severity.size)
+    # The scenarios nest, so a cell reads the highest level whose own share
+    # is enough; pasting from the lowest up leaves exactly that.
+    for level in range(1, levels + 1):
+        wet_here = severity.point(lambda v, s=level: 255 if v >= s else 0)
+        share = wet_here.filter(ImageFilter.BoxBlur(radius))
+        out.paste(level, (0, 0), share.point(lambda v: 255 if v >= need else 0))
+    return out
+
+
+def paint(severity, origin, bbox, flood: Flood, path) -> "Image.Image":
+    """Render and save the overlay: the reading, reprojected and softened."""
+    overlay = raster.render_overlay(reading(severity, len(flood.scenarios)),
+                                    origin, RESOLUTION_M, bbox,
                                     flood.overlay_ground_m)
+    if flood.fill_px:
+        overlay = raster.fill_gaps(overlay, flood.fill_px)
     if flood.outline_px:
         overlay = smooth_outline(overlay, flood.outline_px)
-    raster.save_overlay(path, overlay, display_colours(flood))
+    raster.save_overlay(path, overlay, display_colours(flood),
+                        smooth_px=flood.grade_px)
     return overlay
 
 
@@ -361,11 +406,13 @@ def fetch_tile(flood: Flood, layer: str, row: int, col: int, key: str,
     return response.content
 
 
-def run(flood: Flood, bbox: tuple = VIEW_BBOX, fetch=fetch_tile) -> dict:
+def run(flood: Flood, bbox: tuple = VIEW_BBOX, grid_bbox: tuple = GRID_BBOX,
+        fetch=fetch_tile) -> dict:
     """Build one water map's grid, overlay and description."""
     raster.require_pillow(flood.name)
     key = token()
-    col0, col1, row0, row1 = tile_range(bbox)
+    # The grid over its own fixed extent, the picture over the view.
+    col0, col1, row0, row1 = tile_range(grid_bbox)
     origin = grid_origin(col0, row0)
     width = (col1 - col0 + 1) * TILE_PX
     height = (row1 - row0 + 1) * TILE_PX
@@ -407,6 +454,7 @@ def run(flood: Flood, bbox: tuple = VIEW_BBOX, fetch=fetch_tile) -> dict:
     flood.meta_path.write_text(
         json.dumps({
             "bounds": raster.overlay_bounds(bbox),
+            "image": raster.image_ref(flood.overlay_path),
             "title": flood.title,
             "unit": flood.unit,
             "caption": flood.caption,

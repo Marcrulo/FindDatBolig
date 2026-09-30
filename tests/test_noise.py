@@ -55,7 +55,11 @@ def test_overlapping_sources_keep_the_loudest():
 # The grid is indexed straight in UTM32, which is the projection the source
 # renders in - so nothing a listing is filtered on has been reprojected.
 # These corners and points are PROJ's, the same ones tests/test_utm.py pins.
-GRID_ORIGIN = (683669.368, 6219099.266)      # the view box's north-west corner
+# A fixed box rather than the configured one, so these figures do not move
+# when the map is widened or cropped. It was the view box when they were
+# worked out, and its corners are the ones tests/test_utm.py pins.
+PINNED_BBOX = (55.45, 11.95, 56.06, 12.75)
+GRID_ORIGIN = (683669.368, 6219099.266)      # that box's north-west corner
 CELL = 20_000.0                              # 20 km, so a 4x4 grid covers it
 
 
@@ -166,7 +170,9 @@ def test_the_overlay_shows_at_a_point_what_the_grid_holds_there(
 
 def test_the_overlay_covers_the_view_box_and_nothing_else():
     overlay = noise.render_overlay(blocky_grid(), origin=GRID_ORIGIN,
-                                   resolution=500.0)
+                                   resolution=500.0, bbox=PINNED_BBOX)
+    assert noise.overlay_bounds(PINNED_BBOX) == [[PINNED_BBOX[0], PINNED_BBOX[1]],
+                                                 [PINNED_BBOX[2], PINNED_BBOX[3]]]
     assert noise.overlay_bounds() == [[VIEW_BBOX[0], VIEW_BBOX[1]],
                                       [VIEW_BBOX[2], VIEW_BBOX[3]]]
     # Roughly 20 m on the ground per pixel, which is the grid's own detail.
@@ -239,7 +245,7 @@ def test_the_grid_is_hung_off_all_four_corners_of_the_view_box():
     # in it, not a rectangle: its north-west corner sits nearly 3 km west of
     # its south-west one. Projecting only two opposite corners would cut the
     # top-left of the map off the grid entirely.
-    origin, width, height = noise.utm_extent(VIEW_BBOX, noise.RESOLUTION_M)
+    origin, width, height = noise.utm_extent(PINNED_BBOX, noise.RESOLUTION_M)
 
     assert origin[0] == pytest.approx(683669.368, abs=0.01)   # north-west
     assert origin[1] == pytest.approx(6219099.266, abs=0.01)  # north-east

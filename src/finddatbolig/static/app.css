@@ -210,37 +210,37 @@ button:focus-visible {
   accent-color: var(--accent);
 }
 
-/* The noise slider wears the scale it filters on, in hard steps rather than a
-   gradient: it stops on bands, and a gradient would offer positions between
-   them that it cannot take. The leftmost sixth is "any", which is not a band,
-   so it stays empty. The colours arrive from the layer's own legend, so the
-   slider and the wash can never drift apart. */
-.noise-slider input[type="range"] {
+/* The noise and water sliders wear the scale they filter on, in hard steps
+   rather than a gradient: they stop on bands, and a gradient would offer
+   positions between them that they cannot take. The "any" step is not a
+   band, so it stays empty. The colours arrive from each layer's own legend,
+   so a slider and its wash can never drift apart. */
+.banded-slider input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
   height: 18px;
   background: transparent;
   /* Shared with the gradient the script builds: the colour boundaries have to
      be placed in the thumb's coordinates, and those depend on its width. */
-  --noise-thumb: 14px;
+  --band-thumb: 14px;
 }
-.noise-slider input[type="range"]::-webkit-slider-runnable-track {
+.banded-slider input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 3px;
-  background: linear-gradient(to right, var(--noise-track, var(--panel-2)));
+  background: linear-gradient(to right, var(--band-track, var(--panel-2)));
   border: 1px solid var(--edge);
 }
-.noise-slider input[type="range"]::-moz-range-track {
+.banded-slider input[type="range"]::-moz-range-track {
   height: 6px;
   border-radius: 3px;
-  background: linear-gradient(to right, var(--noise-track, var(--panel-2)));
+  background: linear-gradient(to right, var(--band-track, var(--panel-2)));
   border: 1px solid var(--edge);
 }
-.noise-slider input[type="range"]::-webkit-slider-thumb {
+.banded-slider input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: var(--noise-thumb);
-  height: var(--noise-thumb);
+  width: var(--band-thumb);
+  height: var(--band-thumb);
   /* Half the track's height less half the thumb's, so it rides the middle of
      the bar rather than a pixel below it. */
   margin-top: -4px;
@@ -249,9 +249,9 @@ button:focus-visible {
   border: 2px solid var(--panel);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
-.noise-slider input[type="range"]::-moz-range-thumb {
-  width: var(--noise-thumb);
-  height: var(--noise-thumb);
+.banded-slider input[type="range"]::-moz-range-thumb {
+  width: var(--band-thumb);
+  height: var(--band-thumb);
   border-radius: 50%;
   background: var(--text);
   border: 2px solid var(--panel);
@@ -493,6 +493,10 @@ main { position: relative; height: 100vh; }
   font-weight: 600;
 }
 .view-toggle select { width: auto; }
+
+/* Lifted clear of the attribution line, which runs along the bottom edge and
+   reaches all the way across on a narrow window. */
+.leaflet-bottom.leaflet-left .leaflet-control-scale { margin-bottom: 26px; }
 
 /* Leaflet's scale bar, in the same dark furniture as the other map controls. */
 .leaflet-control-scale-line {

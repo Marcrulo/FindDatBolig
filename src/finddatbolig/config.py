@@ -64,6 +64,18 @@ OSM_BBOX = (55.35, 11.90, 56.15, 12.80)
 # an hour past the last station.
 #
 # It runs from just south of Koege to just past Helsingoer, and from west of
-# Roskilde out into the Oeresund. Widen it here and everything follows: the
-# listings, their counts, the station markers and the drawn lines.
-VIEW_BBOX = (55.45, 11.95, 56.06, 12.75)
+# Roskilde to just past Dragoer. The east edge stops short of Saltholm and
+# Peberholm, which begin at about 12.72: nobody lives on either, and the water
+# maps drew Saltholm as one large flood. Widen it here and everything follows:
+# the listings, their counts, the station markers and the drawn lines - and,
+# once `fdb noise` and `fdb flood` are run again, the grids and washes.
+VIEW_BBOX = (55.45, 11.95, 56.06, 12.70)
+
+# What the noise and flood grids cover, which is not the view box on purpose.
+# A listing is read off the cell it stands in, and the cells hang off this
+# box's corner: move the corner and the whole grid shifts by a fraction of a
+# cell, which re-reads every home. Cropping the view by 0.05 degrees did
+# exactly that to 946 noise figures, one band each, for nothing. So the grids
+# keep this extent, the view's original, and only the pictures drawn from
+# them follow VIEW_BBOX. It has to contain VIEW_BBOX.
+GRID_BBOX = (55.45, 11.95, 56.06, 12.75)

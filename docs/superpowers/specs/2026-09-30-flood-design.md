@@ -113,12 +113,26 @@ scenario first and then only where it found water, caching each one under
 for `sea` into `assets/geo/`, committed, and never run in CI. The token is
 kept out of every error message, since `httpx` puts the full URL into its own.
 
-**The overlay** is drawn from a grid first widened by one cell, so a pool one
-cell across is not dropped by the resampling. Sea is drawn at 12.8 m. Rain is
-drawn at 20 m with its outline smoothed by 0.8 px - specks dropped, pinholes
-filled - because at 12.8 m it was 3.6 MB of speckle; it is 1.5 MB now. At
-1.2 px neighbouring pools merge into ones the model did not draw. Only the
-picture is smoothed; the grid keeps every puddle.
+**The overlay** draws what a home would read. Every cell of the grid is given
+the severity a home standing on it would get under the quarter rule - a box
+blur of each scenario's wet cells, over a square of the disc's area, cut at a
+quarter - and that is what is reprojected and painted. The first version
+drew the grid itself, widened a cell so small pools survived the
+resampling, and then smoothed it; at 15 mm that grew every puddle into its
+neighbour until the whole inner city was one colour, while the filter said
+61% of its homes were dry. Drawing the reading makes the picture smooth for
+the same reason the filter ignores puddles, and it cannot disagree with it.
+
+Then it is softened, for the picture only: rain at 20 m with its outline
+smoothed by 1.4 px and its shades graded over 2.5; sea at 12.8 m with holes
+up to 5 px closed (the large buildings standing in flooded districts, which
+fill most of their own disc and so read dry), its outline smoothed by 1 px
+and its shades graded over 2. Rain is 1.0 MB and sea 0.9 MB.
+
+Rain is coloured pale blue through blue and violet to a deep red, so water
+only in the largest scenario is a tint and water at the first is an alarm; a
+single blue ramp had too little between its steps to tell apart. Sea stays a
+single teal ramp.
 
 **The front end.**
 

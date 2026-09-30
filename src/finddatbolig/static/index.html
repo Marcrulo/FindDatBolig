@@ -93,7 +93,7 @@
       <!-- Five bands are mapped and no more, so the slider counts bands, and
            the last stop is "any" rather than the first: dragging right
            loosens. It opens there, which is also what "Clear all" restores. -->
-      <div class="slider noise-slider">
+      <div class="slider banded-slider">
         <label for="noise_max">Max tolerated noise (dB)
           <output id="noise_max_out">any</output></label>
         <input type="range" id="noise_max" min="0" max="5" step="1" value="5">
@@ -101,12 +101,12 @@
       <!-- Open at "any" on the left, and every step to the right asks for a
            home that stays dry through more water. The steps are the
            scenarios that were mapped and nothing in between. -->
-      <div class="slider">
+      <div class="slider banded-slider">
         <label for="rain_min">Dry up to at least (mm of rain)
           <output id="rain_min_out">any</output></label>
         <input type="range" id="rain_min" min="0" max="10" step="1" value="0">
       </div>
-      <div class="slider">
+      <div class="slider banded-slider">
         <label for="sea_min">Dry up to at least (m of sea rise)
           <output id="sea_min_out">any</output></label>
         <input type="range" id="sea_min" min="0" max="9" step="1" value="0">
@@ -164,15 +164,21 @@
   <div id="layers" class="layer-panel">
     <h2 class="eyebrow">Map filters</h2>
     <div class="systems" id="systems"></div>
-    <label class="check layer-check"><input type="checkbox" id="layer-areas"> Ghettos</label>
-    <!-- One wash at a time: switching one on switches the others off. -->
-    <label class="check layer-check"><input type="checkbox" id="layer-noise"> Traffic noise</label>
-    <div id="noise-legend" class="wash-legend" hidden></div>
-    <label class="check layer-check"><input type="checkbox" id="layer-rain"> Extreme rain</label>
-    <div id="rain-legend" class="wash-legend" hidden></div>
-    <label class="check layer-check"><input type="checkbox" id="layer-sea"> Sea rise</label>
-    <div id="sea-legend" class="wash-legend" hidden></div>
+    <!-- Switched off for now, not gone: unhide the label to bring it back. -->
+    <label class="check layer-check" hidden><input type="checkbox" id="layer-areas"> Ghettos</label>
+    <!-- One wash at a time, so a radio group, with "none" as its way off. -->
+    <div class="washes" role="radiogroup" aria-label="Colour the map by">
+      <label class="check layer-check"><input type="radio" name="wash" id="layer-none" checked> None</label>
+      <label class="check layer-check"><input type="radio" name="wash" id="layer-noise"> Traffic noise</label>
+      <label class="check layer-check"><input type="radio" name="wash" id="layer-rain"> Extreme rain</label>
+      <label class="check layer-check"><input type="radio" name="wash" id="layer-sea"> Sea rise</label>
+    </div>
     <div id="bus-result" class="bus-result" hidden></div>
+    <!-- Last in the panel whichever wash is on, so the scale does not jump
+         about with the choice above it. -->
+    <div id="noise-legend" class="wash-legend" hidden></div>
+    <div id="rain-legend" class="wash-legend" hidden></div>
+    <div id="sea-legend" class="wash-legend" hidden></div>
   </div>
 
   <button id="reopen" class="reopen" hidden aria-label="Show filters">Filters &#8250;</button>

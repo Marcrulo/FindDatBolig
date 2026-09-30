@@ -209,7 +209,7 @@ def test_the_scenarios_stack_into_one_grid(tmp_path, monkeypatch):
     west, north = flood.grid_origin(col, row)
     bbox = _latlon_box_inside(west, north)
 
-    flood.run(flood.RAIN, bbox, fetch=fake_fetch)
+    flood.run(flood.RAIN, bbox, grid_bbox=bbox, fetch=fake_fetch)
     grid = flood.FloodGrid.load(tmp_path / "rain.grid")
     assert grid.band(0, 0) == 10
     assert grid.band(0, 1) == 1
@@ -234,7 +234,8 @@ def test_a_tile_dry_in_the_largest_scenario_is_not_asked_again(tmp_path, monkeyp
         return png([])
 
     west, north = flood.grid_origin(386, 197)
-    flood.run(flood.SEA, _latlon_box_inside(west, north), fetch=fake_fetch)
+    box = _latlon_box_inside(west, north)
+    flood.run(flood.SEA, box, grid_bbox=box, fetch=fake_fetch)
     assert asked == [flood.SEA.scenarios[-1][1]]
 
 
@@ -319,21 +320,31 @@ def test_every_severity_has_its_own_colour():
         assert colours[0] == layer.anchors[0] and colours[-1] == layer.anchors[-1]
 
 
-def test_a_pool_one_cell_across_survives_into_the_overlay(tmp_path):
-    # The sea overlay is drawn at half the grid's resolution; nearest-
-    # neighbour alone would drop a single wet cell about three times in four.
-    # (The rain outline is smoothed, and loses lone cells on purpose.)
-    col0, col1, row0, row1 = flood.tile_range(VIEW_BBOX)
-    origin = flood.grid_origin(col0, row0)
-    size = ((col1 - col0 + 1) * flood.TILE_PX, (row1 - row0 + 1) * flood.TILE_PX)
-    severity = Image.new("L", size)
-    for x in range(1001, 8000, 997):
-        severity.putpixel((x, 5001), 10)
-    overlay = flood.paint(severity, origin, VIEW_BBOX, flood.SEA,
-                          tmp_path / "sea.png")
-    drawn = sum(1 for v in overlay.get_flattened_data() if v)
-    # Seven pools, each at least a pixel of the overlay.
-    assert drawn >= 7
+def test_the_map_draws_what_a_home_there_would_read():
+    # A pool 8 cells square wet from 15 mm, and a lone wet cell. The pool's
+    # middle reads wet, like a home there; the lone cell does not, because a
+    # home beside it would not either.
+    img = Image.new("L", (40, 40))
+    for x in range(5, 13):
+        for y in range(5, 13):
+            img.putpixel((x, y), 10)
+    img.putpixel((30, 30), 10)
+    out = flood.reading(img, 10)
+    assert out.getpixel((9, 9)) == 10
+    assert out.getpixel((30, 30)) == 0
+    assert out.getpixel((25, 5)) == 0
+
+
+def test_the_reading_keeps_the_later_scenario_where_the_early_one_is_too_small():
+    # Two cells wet from 15 mm inside a pool wet from 90 mm: the ground round
+    # them is mostly 90 mm water, so that is what the map says there.
+    img = Image.new("L", (30, 30))
+    for x in range(5, 20):
+        for y in range(5, 20):
+            img.putpixel((x, y), 5)
+    img.putpixel((12, 12), 10)
+    img.putpixel((13, 12), 10)
+    assert flood.reading(img, 10).getpixel((12, 12)) == 5
 
 
 def test_a_timeout_is_tried_again_before_it_fails_the_run(tmp_path, monkeypatch):
@@ -381,6 +392,40 @@ def test_a_smoothed_outline_drops_specks_and_fills_pinholes():
     assert out.getpixel((6, 12)) == 5
 
 
-def test_only_the_rain_outline_is_smoothed():
-    assert flood.RAIN.outline_px > 0
-    assert flood.SEA.outline_px == 0
+def test_rain_is_smoothed_harder_than_sea():
+    assert flood.RAIN.outline_px > flood.SEA.outline_px > 0
+    assert flood.RAIN.grade_px > flood.SEA.grade_px
+
+
+def test_gap_filling_leaves_drawn_cells_alone_and_wide_gaps_open():
+    img = Image.new("L", (20, 20))
+    for x in range(20):
+        for y in range(20):
+            if not (8 <= x <= 12):          # a dry strip five wide
+                img.putpixel((x, y), 3)
+    img.putpixel((3, 3), 0)                  # a building
+    img.putpixel((15, 15), 9)                # a measured cell louder than around it
+    out = raster.fill_gaps(img, 3)
+    assert out.getpixel((3, 3)) == 3
+    assert out.getpixel((10, 10)) == 0
+    assert out.getpixel((15, 15)) == 9
+
+
+def test_the_grids_cover_the_whole_view():
+    # The grids keep a fixed extent so the view can be cropped without
+    # re-reading every home; that only works while the view stays inside it.
+    from finddatbolig.config import GRID_BBOX
+    south, west, north, east = VIEW_BBOX
+    assert GRID_BBOX[0] <= south and GRID_BBOX[1] <= west
+    assert GRID_BBOX[2] >= north and GRID_BBOX[3] >= east
+
+
+def test_an_overlay_is_named_with_a_fingerprint_of_its_picture(tmp_path):
+    # A browser holding an old picture would stretch it over new bounds;
+    # the fingerprint changes with the picture, so the pair cannot split.
+    png = tmp_path / "rain.png"
+    png.write_bytes(b"one picture")
+    first = raster.image_ref(png)
+    png.write_bytes(b"another picture")
+    assert first.startswith("rain.png?v=")
+    assert raster.image_ref(png) != first

@@ -11,6 +11,7 @@ reading happens on every ingest and the weekly build does not install it.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import zlib
@@ -161,6 +162,22 @@ class Grid:
         return cells
 
 
+def fill_gaps(bands, size: int):
+    """Close gaps narrower than `size` from what surrounds them, and only those.
+
+    A closing - a dilation and then an erosion - on its own would also raise
+    every measured cell next to a higher one. So it is applied only where
+    nothing was drawn, and every drawn cell keeps its value.
+    """
+    closed = (bands.filter(ImageFilter.MaxFilter(size))
+                   .filter(ImageFilter.MinFilter(size)))
+    # Where anything at all was drawn, keep it.
+    measured = bands.point(lambda band: 255 if band else 0)
+    filled = closed.copy()
+    filled.paste(bands, (0, 0), measured)
+    return filled
+
+
 # ---------- the picture the map draws ----------
 
 # How big a patch of the output shares one straight-line approximation of the
@@ -168,6 +185,20 @@ class Grid:
 # over Zealand and a scale that drifts slowly with latitude; over 64 px - some
 # two kilometres - a quad follows both to well inside a pixel.
 _QUAD_PX = 64
+
+
+def image_ref(path) -> str:
+    """The overlay's file name with a fingerprint of its contents.
+
+    The description of an overlay says which corners its picture spans, and
+    it only holds for that picture. A browser that keeps an old PNG while
+    fetching a new description stretches the old picture over the new
+    corners - which is what cropping the view did, shifting every wash by up
+    to a few kilometres until a hard reload. Naming the exact PNG in the
+    description makes the pair travel together.
+    """
+    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
+    return f"{Path(path).name}?v={digest}"
 
 
 def overlay_bounds(bbox: tuple = VIEW_BBOX) -> list[list[float]]:
@@ -284,7 +315,7 @@ def graded(overlay, bands: int, per_band: int = RAMP_PER_BAND,
     return out
 
 
-def save_overlay(path, overlay, colours) -> None:
+def save_overlay(path, overlay, colours, smooth_px: float = SMOOTH_PX) -> None:
     """Write a band overlay as a paletted PNG on a ramp through `colours`.
 
     `colours` runs from band 1 up. A ramp of forty-odd colours over a mostly
@@ -292,7 +323,8 @@ def save_overlay(path, overlay, colours) -> None:
     good deal less than the same picture in full colour would.
     """
     painted = Image.frombytes("P", overlay.size,
-                              graded(overlay, len(colours)).tobytes())
+                              graded(overlay, len(colours),
+                                     smooth_px=smooth_px).tobytes())
     # Entry 0 is see-through, but it is also what a browser blends towards
     # wherever it scales the overlay up. Black there would ring every quiet
     # area with a dark halo, so it is the palest colour on the scale.
