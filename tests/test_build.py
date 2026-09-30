@@ -221,3 +221,30 @@ def test_a_build_without_a_noise_layer_still_deploys(filled, tmp_path, monkeypat
 
     assert (out / "data/listings.json").exists()
     assert not (out / "data/geo/noise.png").exists()
+
+
+def test_the_build_carries_the_flood_scenarios(filled, tmp_path):
+    filled.execute("UPDATE listings SET rain_mm = 45, sea_m = 1.5 WHERE case_id = 'a'")
+    build.run(filled, tmp_path)
+    written = {l["case_id"]: l for l in
+               json.loads((tmp_path / "data/listings.json").read_text())}
+    assert (written["a"]["rain_mm"], written["a"]["sea_m"]) == (45, 1.5)
+
+
+def test_the_flood_overlays_are_deployed_and_optional(filled, tmp_path, monkeypatch):
+    from finddatbolig import flood
+
+    source = tmp_path / "assets"
+    source.mkdir()
+    (source / "rain.png").write_bytes(b"\x89PNG-rain")
+    (source / "rain.json").write_text('{"bounds": []}')
+    # No sea files: `fdb flood sea` has not been run in this checkout.
+    monkeypatch.setattr(flood, "GEO_DIR", source)
+
+    out = tmp_path / "site"
+    counts = build.run(filled, out)
+
+    assert (out / "data/geo/rain.png").read_bytes() == b"\x89PNG-rain"
+    assert (out / "data/geo/rain.json").exists()
+    assert not (out / "data/geo/sea.png").exists()
+    assert counts["layers"].get("rain") and "sea" not in counts["layers"]

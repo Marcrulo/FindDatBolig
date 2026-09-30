@@ -23,21 +23,20 @@ from __future__ import annotations
 import functools
 import io
 import json
-import math
 import time
-import zlib
-from dataclasses import dataclass
-from pathlib import Path
 
 import httpx
 
 try:
-    from PIL import Image, ImageChops, ImageFilter, ImageMath
+    from PIL import Image, ImageChops, ImageFilter
 except ImportError:                                         # pragma: no cover
-    Image = ImageChops = ImageFilter = ImageMath = None
+    Image = ImageChops = ImageFilter = None
 
+from . import raster
 from .config import DATA_DIR, GEO_DIR, VIEW_BBOX
-from .utm import from_mercator, to_mercator, to_utm32
+# Re-exported: they were written here first, and the noise layer is still the
+# reference for how they are used.
+from .raster import overlay_bounds, render_overlay, utm_extent  # noqa: F401
 
 # Ascending, and not in the order anyone would guess. A transect across a
 # motorway ribbon reads yellow, orange, red, purple - and then blue in the
@@ -66,10 +65,7 @@ _UNDRAWN = (0, 0, 0)
 
 
 def _require_pillow():
-    if Image is None:                                       # pragma: no cover
-        raise RuntimeError(
-            "building the noise layer needs Pillow: uv sync --extra noise"
-        )
+    raster.require_pillow("noise")
 
 
 @functools.cache
@@ -164,78 +160,16 @@ META_PATH = GEO_DIR / "noise.json"
 
 
 def write_grid(path, image, origin: tuple[float, float], resolution: float) -> None:
-    """Write a classified image as the sampling grid.
-
-    A JSON line and then the bands, one byte per cell, deflated. Not a PNG:
-    the only reader is `distances.py`, which runs on every ingest and must not
-    need Pillow to do it, and a byte per cell behind `zlib` is a format the
-    standard library already has.
-    """
+    """Write a classified image as the sampling grid, with the dB scale."""
     _require_pillow()
-    header = {
-        "format": _MAGIC,
-        "crs": "EPSG:25832",
-        "origin": list(origin),      # the north-west corner, in metres
-        "resolution": resolution,
-        "width": image.width,
-        "height": image.height,
-        "db_upper": list(DB_UPPER),
-    }
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_bytes(
-        json.dumps(header).encode("utf-8")
-        + b"\n"
-        + zlib.compress(image.tobytes(), 9)
-    )
+    raster.write_grid(path, image, origin, resolution, _MAGIC,
+                      db_upper=list(DB_UPPER))
 
 
-@dataclass(frozen=True)
-class NoiseGrid:
-    """Band numbers on a UTM32 grid, and where each one sits.
+class NoiseGrid(raster.Grid):
+    """Noise bands on a UTM32 grid."""
 
-    Sampling happens in the source's own projection, so the number a listing
-    is filtered on has not been through a reprojection. The picture on the map
-    has; a wash under the streets can afford it and a filter cannot.
-    """
-
-    origin: tuple[float, float]
-    resolution: float
-    width: int
-    height: int
-    bands: bytes
-
-    @classmethod
-    def load(cls, path) -> "NoiseGrid":
-        raw = Path(path).read_bytes()
-        head, _, body = raw.partition(b"\n")
-        header = json.loads(head)
-        if header.get("format") != _MAGIC:
-            raise ValueError(f"{path} is not a noise grid")
-        return cls(
-            origin=tuple(header["origin"]),
-            resolution=header["resolution"],
-            width=header["width"],
-            height=header["height"],
-            bands=zlib.decompress(body),
-        )
-
-    def band(self, col: int, row: int) -> int:
-        """The band in one cell, by grid position."""
-        return self.bands[row * self.width + col]
-
-    def band_at(self, lat: float, lon: float) -> int:
-        """The band a point stands in, or 0 for a point off the grid.
-
-        Off the grid is quiet rather than an error: the scrape reaches wider
-        than the map does, and a home outside the view box is never served
-        anyway.
-        """
-        east, north = to_utm32(lat, lon)
-        col = int((east - self.origin[0]) // self.resolution)
-        row = int((self.origin[1] - north) // self.resolution)
-        if not (0 <= col < self.width and 0 <= row < self.height):
-            return 0
-        return self.band(col, row)
+    MAGIC = _MAGIC
 
     def db_at(self, lat: float, lon: float) -> int:
         """The top of the band a point stands in, in dB Lden."""
@@ -248,67 +182,6 @@ class NoiseGrid:
 # own detail, and no more. Finer would be upscaling, and it is a wash under
 # the streets rather than something anyone measures off.
 OVERLAY_GROUND_M = 20.0
-
-# How big a patch of the output shares one straight-line approximation of the
-# projection. UTM and web mercator differ by a rotation of about three degrees
-# over Zealand and a scale that drifts slowly with latitude; over 64 px - some
-# two kilometres - a quad follows both to well inside a pixel.
-_QUAD_PX = 64
-
-
-def overlay_bounds(bbox: tuple = VIEW_BBOX) -> list[list[float]]:
-    """The overlay's corners, as Leaflet wants them: [[s, w], [n, e]]."""
-    south, west, north, east = bbox
-    return [[south, west], [north, east]]
-
-
-def render_overlay(bands, origin: tuple[float, float], resolution: float,
-                   bbox: tuple = VIEW_BBOX):
-    """Resample a UTM grid of bands into the projection the map draws in.
-
-    Not a paste: UTM zone 32 and web mercator are rotated about three degrees
-    apart over Zealand, so laying one over the other would put the contours in
-    the wrong street by the eastern edge of the map. Every output pixel is
-    walked back through mercator and into UTM instead - a quad at a time, and
-    nearest-neighbour, because these are band numbers and the average of two
-    bands is not a band.
-    """
-    _require_pillow()
-    south, west, north, east = bbox
-    left, bottom = to_mercator(south, west)
-    right, top = to_mercator(north, east)
-
-    # Mercator metres are stretched by 1/cos(latitude); undo that so the
-    # resolution asked for is the resolution on the ground.
-    step = OVERLAY_GROUND_M / math.cos(math.radians((south + north) / 2))
-    width = max(1, round((right - left) / step))
-    height = max(1, round((top - bottom) / step))
-
-    def source(px: int, py: int) -> tuple[float, float]:
-        lat, lon = from_mercator(
-            left + px / width * (right - left),
-            top - py / height * (top - bottom),
-        )
-        east_m, north_m = to_utm32(lat, lon)
-        return ((east_m - origin[0]) / resolution,
-                (origin[1] - north_m) / resolution)
-
-    mesh = []
-    for y0 in range(0, height, _QUAD_PX):
-        y1 = min(y0 + _QUAD_PX, height)
-        for x0 in range(0, width, _QUAD_PX):
-            x1 = min(x0 + _QUAD_PX, width)
-            corners = []
-            # North-west, south-west, south-east, north-east: the order
-            # Image.transform reads a quad in.
-            for px, py in ((x0, y0), (x0, y1), (x1, y1), (x1, y0)):
-                corners.extend(source(px, py))
-            mesh.append(((x0, y0, x1, y1), tuple(corners)))
-
-    return bands.transform(
-        (width, height), Image.Transform.MESH, mesh,
-        resample=Image.Resampling.NEAREST, fillcolor=0,
-    )
 
 
 # What the map paints the bands in: sand through to a dark red, which is what
@@ -344,82 +217,10 @@ def legend() -> list[dict]:
     ]
 
 
-# The wash is drawn on a ramp rather than in five flat colours. Ten steps
-# between one band and the next, so a band still lands on its own colour
-# exactly - a home is not shown a colour that is not on the scale - while the
-# way from one to the next is graded instead of a wall.
-RAMP_PER_BAND = 10
-RAMP_STEPS = (len(DISPLAY_COLOURS) - 1) * RAMP_PER_BAND + 1
-
-# How far the grading reaches, in overlay pixels of about 20 m. Enough that
-# twenty-metre squares stop reading as a mosaic, little enough that a road
-# still looks like a road.
-SMOOTH_PX = 1.5
-
-
-def _ramp() -> list[tuple[int, int, int]]:
-    """The display colours, interpolated into RAMP_STEPS of one scale."""
-    span = len(DISPLAY_COLOURS) - 1
-    steps = []
-    for i in range(RAMP_STEPS):
-        at = i / (RAMP_STEPS - 1) * span
-        low = min(int(at), span - 1)
-        f = at - low
-        steps.append(tuple(
-            round(DISPLAY_COLOURS[low][k]
-                  + (DISPLAY_COLOURS[low + 1][k] - DISPLAY_COLOURS[low][k]) * f)
-            for k in range(3)
-        ))
-    return steps
-
-
-def _graded(overlay):
-    """The band overlay as ramp positions, graded across band boundaries.
-
-    The blur is normalised - divided by the same blur of the drawn area -
-    because a plain one falls away towards nothing at every edge and would
-    draw a pale rim round every region it touched.
-    """
-    span = len(DISPLAY_COLOURS) - 1
-    drawn = overlay.point(lambda band: 255 if band else 0)
-    # Spread the bands evenly over the full range, and round rather than
-    # truncate: an integer step here would drift a band off its own colour.
-    level = overlay.point(lambda band: round(max(0, band - 1) * 255 / span))
-    blurred = level.filter(ImageFilter.GaussianBlur(SMOOTH_PX))
-    weight = drawn.filter(ImageFilter.GaussianBlur(SMOOTH_PX))
-    # +1 keeps the division defined where nothing at all was drawn nearby.
-    share = ImageMath.lambda_eval(
-        lambda a: a["convert"](
-            a["level"] * 255 / a["max"](a["weight"], 1), "L"
-        ),
-        level=blurred, weight=weight,
-    )
-    steps = share.point(
-        lambda v: 1 + min(RAMP_STEPS - 1, round(v / 255 * (RAMP_STEPS - 1)))
-    )
-    graded = Image.new("L", overlay.size)          # 0 stays "nothing drawn"
-    graded.paste(steps, (0, 0), drawn)
-    return graded
-
-
 def save_overlay(path, overlay) -> None:
-    """Write the overlay as a paletted PNG in the display colours.
-
-    A ramp of forty-odd colours over a mostly empty picture still compresses
-    to a few hundred kilobytes, and costs a good deal less than the same
-    picture in full colour would.
-    """
+    """Write the overlay as a paletted PNG in the display colours."""
     _require_pillow()
-    painted = Image.frombytes("P", overlay.size, _graded(overlay).tobytes())
-    # Entry 0 is see-through, but it is also what a browser blends towards
-    # wherever it scales the overlay up. Black there would ring every quiet
-    # area with a dark halo, so it is the palest colour on the scale.
-    entries = [DISPLAY_COLOURS[0], *_ramp()]
-    painted.putpalette(
-        [v for c in entries for v in c] + [0] * 3 * (256 - len(entries))
-    )
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    painted.save(path, optimize=True, transparency=0)
+    raster.save_overlay(path, overlay, DISPLAY_COLOURS)
 
 
 # ---------- fetching, which is the part that touches the network ----------
@@ -459,26 +260,6 @@ CACHE_DIR = DATA_DIR / "noise-cache"
 # The renderer is a shared public service and this is 72 requests of a
 # megapixel each.
 PAUSE_S = 0.2
-
-
-def utm_extent(bbox: tuple, resolution: float) -> tuple[tuple[float, float], int, int]:
-    """The grid that covers a lat/lon box: its north-west corner and its size.
-
-    All four corners, not two. UTM is not aligned with the meridians, so the
-    view box is a quadrilateral in it and its north-west corner sits nearly
-    3 km west of its south-west one - project only the opposite pair and the
-    top-left of the map falls outside the grid.
-    """
-    south, west, north, east = bbox
-    corners = [to_utm32(lat, lon) for lat in (south, north) for lon in (west, east)]
-    eastings = [e for e, _ in corners]
-    northings = [n for _, n in corners]
-    origin = (min(eastings), max(northings))
-    return (
-        origin,
-        math.ceil((max(eastings) - origin[0]) / resolution),
-        math.ceil((origin[1] - min(northings)) / resolution),
-    )
 
 
 def _tile_boxes(width: int, height: int):
@@ -565,7 +346,8 @@ def run(bbox: tuple = VIEW_BBOX) -> dict:
 
     GEO_DIR.mkdir(parents=True, exist_ok=True)
     write_grid(GRID_PATH, combined, origin, RESOLUTION_M)
-    overlay = render_overlay(combined, origin, RESOLUTION_M, bbox)
+    overlay = render_overlay(combined, origin, RESOLUTION_M, bbox,
+                             OVERLAY_GROUND_M)
     save_overlay(OVERLAY_PATH, overlay)
     META_PATH.write_text(
         json.dumps({

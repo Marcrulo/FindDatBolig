@@ -388,28 +388,34 @@ main { position: relative; height: 100vh; }
 
 .layer-check { font-size: 12.5px; color: var(--text-dim); }
 
-/* The noise legend only appears with the layer it explains, because a scale
+/* A wash's legend only appears with the layer it explains, because a scale
    for something that is not on screen is furniture. */
-.noise-legend {
+.wash-legend {
   margin-top: 9px;
   padding-top: 9px;
   border-top: 1px solid var(--edge);
 }
 
-/* One continuous bar rather than five swatches, because that is what the map
+/* One continuous bar rather than a row of swatches, because that is what the map
    draws: the wash grades from band to band instead of stepping. */
-.noise-bar {
-  height: 9px;
-  border-radius: 2px;
-  background: linear-gradient(to right, var(--noise-ramp));
+.wash-caption {
+  margin: 0 0 5px;
+  font-size: 11px;
+  color: var(--text-dim);
 }
 
-.noise-scale {
+.wash-bar {
+  height: 9px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--wash-ramp));
+}
+
+.wash-scale {
   display: flex;
   margin-top: 3px;
 }
 
-.noise-step {
+.wash-step {
   flex: 1;
   font-size: 9.5px;
   line-height: 1.35;
@@ -423,7 +429,7 @@ main { position: relative; height: 100vh; }
    `pixelated` turned 20 m cells into a mosaic of hard squares at every zoom
    past the one it was built for. The numbers are not smoothed - the grid a
    home is filtered on keeps its edges - only the picture is. */
-.noise-overlay { image-rendering: auto; }
+.wash-overlay { image-rendering: auto; }
 
 .bus-result {
   margin-top: 10px;

@@ -18,6 +18,14 @@ const metres = m => m == null ? "—" : m >= 1000 ? (m / 1000).toFixed(1) + " km
 const noiseBand = db =>
   db == null ? "—" : db === 55 ? "under 55" : db === 80 ? "over 75" : (db - 5) + "–" + db;
 const noiseLabel = db => db == null ? "—" : noiseBand(db) + " dB";
+/* rain_mm and sea_m hold the smallest mapped scenario that puts water within
+   20 m of the home, and 0 where none of them does - which is "dry as far as
+   the mapping goes", not "unknown". */
+const floodShort = unit => v => v == null ? "—" : v === 0 ? "dry" : v + " " + unit;
+const rainShort = floodShort("mm");
+const seaShort = floodShort("m");
+const rainLabel = v => v == null ? "—" : v === 0 ? "Dry up to 150 mm" : `Water from ${v} mm`;
+const seaLabel = v => v == null ? "—" : v === 0 ? "Dry up to 6 m" : `Water from ${v} m`;
 // 80 metres a minute is the usual planning figure for walking.
 const walk = m => m == null ? "" : Math.max(1, Math.round(m / 80)) + " min walk";
 
@@ -120,15 +128,16 @@ L.control.zoom({ position: "bottomright" }).addTo(map);
 // Distances on this map are the point of it, so it says how long a kilometre is.
 L.control.scale({ position: "bottomleft", imperial: false, maxWidth: 140 }).addTo(map);
 
-/* The noise wash goes under everything drawn on the map and over the tiles it
-   is drawn on: it is the ground the lines run across, not one of the lines. */
-map.createPane("noise");
-map.getPane("noise").style.zIndex = 350;
+/* The washes - noise, rain, sea - go under everything drawn on the map and
+   over the tiles they are drawn on: they are the ground the lines run across,
+   not one of the lines. */
+map.createPane("wash");
+map.getPane("wash").style.zIndex = 350;
 // A muted base, so the line colours and markers are the only strong colour on
 // screen. Esri's grey canvas needs no API key; CARTO's tiles now do.
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas";
 L.tileLayer(`${ESRI}/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
-  attribution: "Esri, HERE, Garmin &copy; OpenStreetMap | transit: Rejseplanen | listings: Boligsiden | noise: Milj\u00f8styrelsen",
+  attribution: "Esri, HERE, Garmin &copy; OpenStreetMap | transit: Rejseplanen | listings: Boligsiden | noise: Milj\u00f8styrelsen | flood: SDFI",
   maxZoom: MAX_ZOOM,
   maxNativeZoom: MAX_TILE_ZOOM,
 }).addTo(map);
@@ -161,6 +170,22 @@ map.addLayer(houses);
 
 const areaLayer = L.layerGroup();
 const noiseLayer = L.layerGroup();
+const rainLayer = L.layerGroup();
+const seaLayer = L.layerGroup();
+
+/* The three washes cover the same ground, and two of them on top of one
+   another is a colour nobody can read. So one at a time - but only on the
+   map: their filters are independent, and all three can narrow at once. */
+const WASHES = [["noise", noiseLayer], ["rain", rainLayer], ["sea", seaLayer]];
+
+function showWash(name) {
+  for (const [n, layer] of WASHES) {
+    const on = n === name;
+    document.getElementById(`layer-${n}`).checked = on;
+    document.getElementById(`${n}-legend`).hidden = !on;
+    if (on) layer.addTo(map); else map.removeLayer(layer);
+  }
+}
 
 /* The four official lists, least to most severe. One hue, deepening, so the
    ordering reads without a legend. Purple keeps them clear of every transit
@@ -237,6 +262,16 @@ const RANGE_FILTERS = [
 const NOISE_DB = [55, 60, 65, 70, 75, 0];
 const NOISE_ANY_STEP = NOISE_DB.length - 1;
 
+/* The water sliders are floors - "dry through at least this much" - so they
+   open at "any" on the left like the other floors, and each step to the
+   right is one mapped scenario more. The URL carries the amount. */
+const RAIN_MM = [0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150];
+const SEA_M = [0, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6];
+const FLOOD_FILTERS = [
+  ["rain_min", "rain_mm", RAIN_MM],
+  ["sea_min", "sea_m", SEA_M],
+];
+
 const TRANSIT_COLUMNS = [
   ["dist_s_train_m", "s_train_max"],
   ["dist_metro_m", "metro_max"],
@@ -268,6 +303,7 @@ const SORTABLE_KEYS = new Set([
   "price", "price_per_area", "housing_area", "lot_area", "rooms", "year_built",
   "days_on_market", "monthly_expense", "dist_s_train_m", "dist_metro_m",
   "dist_letbane_m", "dist_regional_m", "dist_motorway_m", "noise_db",
+  "rain_mm", "sea_m",
 ]);
 
 function matchesFilters(l, p) {
@@ -278,6 +314,17 @@ function matchesFilters(l, p) {
     // SQL compares NULL to nothing, so a home with no value never matched.
     if (value == null) return false;
     if (sign > 0 ? value < limit : value > limit) return false;
+  }
+
+  /* A home passes when the first scenario that wets it is above the floor,
+     or when none of them does. A home the grid never covered fails, as it
+     would any other range. */
+  for (const [key, column] of FLOOD_FILTERS) {
+    const floor = asNumber(p.get(key));
+    if (floor == null || floor <= 0) continue;
+    const value = asNumber(l[column]);
+    if (value == null) return false;
+    if (value !== 0 && value <= floor) return false;
   }
 
   /* The public transport ceilings are alternatives, not requirements: a home
@@ -355,14 +402,25 @@ function matchesFilters(l, p) {
 
 /* "ORDER BY col IS NULL, col" - a home with no year built is not a home built
    in year zero, so it sorts last whichever way round the column runs. */
+/* Dry in every scenario is stored as 0, and is the driest a home can be. */
+const SORT_VALUE = {
+  rain_mm: v => v === 0 ? Infinity : v,
+  sea_m: v => v === 0 ? Infinity : v,
+};
+
 function sortListings(listings, sort, desc) {
   const key = SORTABLE_KEYS.has(sort) ? sort : "price";
   const direction = desc ? -1 : 1;
+  const value = l => {
+    const v = asNumber(l[key]);
+    return v != null && SORT_VALUE[key] ? SORT_VALUE[key](v) : v;
+  };
   return listings.slice().sort((x, y) => {
-    const a = asNumber(x[key]), b = asNumber(y[key]);
+    const a = value(x), b = value(y);
     if (a == null && b == null) return 0;
     if (a == null) return 1;
     if (b == null) return -1;
+    if (a === b) return 0;
     return (a - b) * direction;
   });
 }
@@ -395,6 +453,11 @@ function params() {
   const step = document.getElementById("noise_max").value;
   const noise = step === "" ? 0 : NOISE_DB[+step];
   if (noise) p.set("noise_max", noise);
+
+  for (const [key, , steps] of FLOOD_FILTERS) {
+    const floor = steps[+document.getElementById(key).value] || 0;
+    if (floor) p.set(key, floor);
+  }
 
   /* Guarded, because most of these are link-only: a key with no control is
      not a bug here, it is a filter you can reach by URL and not by clicking. */
@@ -684,6 +747,8 @@ const FILTER_LABELS = [
   { keys: ["dom_min", "dom_max"], label: "Days listed", fmt: range },
   { keys: ["transit_max"], label: "Public transport", fmt: a => "≤ " + metres(a) },
   { keys: ["noise_max"], label: "Noise", fmt: a => "≤ " + a + " dB" },
+  { keys: ["rain_min"], label: "Rain", fmt: a => "dry to " + a + " mm" },
+  { keys: ["sea_min"], label: "Sea rise", fmt: a => "dry to " + a + " m" },
   { keys: ["types"], label: "Type", fmt: (...v) => v.map(t => TYPE_NAMES[t] || t).join(", ") },
   { keys: ["energy"], label: "Energy", fmt: (...v) => v.join(", ") },
   { keys: ["parking"], label: "Garage / carport", fmt: () => "yes" },
@@ -869,8 +934,8 @@ async function loadNoise() {
 
   L.imageOverlay("data/geo/noise.png", meta.bounds, {
     opacity: 0.62,
-    pane: "noise",
-    className: "noise-overlay",
+    pane: "wash",
+    className: "wash-overlay",
   }).addTo(noiseLayer);
 
   /* The slider is given the same colours as the wash, in hard steps: it
@@ -892,13 +957,34 @@ async function loadNoise() {
   document.getElementById("noise_max").style.setProperty(
     "--noise-track", `${track}, transparent ${at(meta.legend.length - 1)} 100%`);
 
-  const legend = document.getElementById("noise-legend");
-  const ramp = meta.legend.map(step => esc(step.colour)).join(", ");
-  legend.innerHTML =
-    `<div class="noise-bar" style="--noise-ramp:${ramp}"></div>` +
-    `<div class="noise-scale">` +
-    meta.legend.map(step => `<span class="noise-step">${esc(step.label)}</span>`).join("") +
+  document.getElementById("noise-legend").innerHTML = washLegend(meta.legend);
+}
+
+function washLegend(steps, caption) {
+  const ramp = steps.map(step => esc(step.colour)).join(", ");
+  return (caption ? `<p class="wash-caption">${esc(caption)}</p>` : "") +
+    `<div class="wash-bar" style="--wash-ramp:${ramp}"></div>` +
+    `<div class="wash-scale">` +
+    /* Ten three-digit labels do not fit the panel's width, so a long scale
+       names every other step. The bar still shows all of them. */
+    steps.map((step, i) => `<span class="wash-step">${
+      steps.length > 9 && i % 2 ? "" : esc(step.label)}</span>`).join("") +
     `</div>`;
+}
+
+/* The two water maps, one image each of exactly the view box, like the noise.
+   Deepest where water comes first: the smallest rain or sea rise that
+   reaches a place is what the colour says. */
+async function loadFlood(name, layer) {
+  const meta = await fetchJson(`data/geo/${name}.json`);
+  if (!meta || !meta.bounds) return;
+  L.imageOverlay(`data/geo/${name}.png`, meta.bounds, {
+    opacity: 0.75,
+    pane: "wash",
+    className: "wash-overlay",
+  }).addTo(layer);
+  document.getElementById(`${name}-legend`).innerHTML =
+    washLegend(meta.legend, meta.caption);
 }
 
 
@@ -1181,6 +1267,8 @@ function showDetail(caseId) {
         <div><dt>Price change</dt><dd>${esc(l.price_change_pct ? l.price_change_pct + " %" : "None")}</dd></div>
         <div><dt>To motorway</dt><dd>${metres(l.dist_motorway_m)}</dd></div>
         <div><dt>Traffic noise</dt><dd title="dB Lden from the 2022 national mapping: road, rail and Metro/Letbane, whichever is loudest here">${noiseLabel(l.noise_db)}</dd></div>
+        <div><dt>Extreme rain</dt><dd title="The smallest rain scenario, 15 to 150 mm, that puts water within 20 m of the home, in SDFI's hydrological elevation model">${rainLabel(l.rain_mm)}</dd></div>
+        <div><dt>Sea rise</dt><dd title="The smallest sea rise, 0.5 to 6 m, that puts water within 20 m of the home, in SDFI's hydrological elevation model">${seaLabel(l.sea_m)}</dd></div>
       </dl>
 
       <h2 class="eyebrow">Nearest transit</h2>
@@ -1604,6 +1692,8 @@ const COLUMNS = [
   ["dist_letbane_m", "Letbane", true, metres],
   ["dist_regional_m", "Regional", true, metres],
   ["noise_db", "Noise", true, noiseBand],
+  ["rain_mm", "Rain", true, rainShort],
+  ["sea_m", "Sea", true, seaShort],
   ["days_on_market", "Days", true, num],
 ];
 
@@ -1749,6 +1839,14 @@ async function init() {
     sync();
   }
 
+  for (const [key, , steps] of FLOOD_FILTERS) {
+    const input = document.getElementById(key);
+    const out = document.getElementById(`${key}_out`);
+    const sync = () => { out.textContent = steps[+input.value] || "any"; };
+    input.addEventListener("input", sync);
+    sync();
+  }
+
   document.getElementById("reset").onclick = () => {
     document.querySelectorAll("#filters input").forEach(i => {
       if (i.type === "checkbox") i.checked = false;
@@ -1765,10 +1863,10 @@ async function init() {
   document.getElementById("sort").addEventListener("change", load);
 
 
-  document.getElementById("layer-noise").onchange = e => {
-    e.target.checked ? noiseLayer.addTo(map) : map.removeLayer(noiseLayer);
-    document.getElementById("noise-legend").hidden = !e.target.checked;
-  };
+  for (const [name] of WASHES) {
+    document.getElementById(`layer-${name}`).onchange = e =>
+      showWash(e.target.checked ? name : null);
+  }
   document.getElementById("layer-areas").onchange = e => {
     e.target.checked ? areaLayer.addTo(map) : map.removeLayer(areaLayer);
   };
@@ -1881,7 +1979,8 @@ async function init() {
   } catch {}
 
   await Promise.all([loadSystems(), loadStations(), loadHousingAreas(),
-                     loadNoise()]);
+                     loadNoise(), loadFlood("rain", rainLayer),
+                     loadFlood("sea", seaLayer)]);
   restoreFromUrl();
   load();
 }
@@ -1927,6 +2026,13 @@ function restoreFromUrl() {
   if (p.has("noise_max")) {
     const step = NOISE_DB.indexOf(+p.get("noise_max"));
     p.set("noise_max", String(step < 0 ? NOISE_ANY_STEP : step));
+  }
+
+  /* The same for the water floors, which the link carries as an amount. */
+  for (const [key, , steps] of FLOOD_FILTERS) {
+    if (!p.has(key)) continue;
+    const step = steps.indexOf(+p.get(key));
+    p.set(key, String(step < 0 ? 0 : step));
   }
 
   /* Tags arrive as repeated parameters and go in through the same door a

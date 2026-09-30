@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import build, distances, geo, ingest, noise
+from . import build, distances, flood, geo, ingest, noise
 from .config import DATA_DIR, MUNICIPALITIES
 from .db import connect
 
@@ -48,6 +48,25 @@ def cmd_noise(args) -> int:
         print(f"    {label:>8} dB  {cells * 100 / counts['cells']:5.1f}% of the map")
     print(f"  {counts['filled']:,} building-shaped gaps filled from around them")
     print(f"  overlay {counts['overlay']} -> {noise.OVERLAY_PATH}")
+    return 0
+
+
+def cmd_flood(args) -> int:
+    layer = flood.FLOODS[args.layer]
+    if args.refresh:
+        for _, name in layer.scenarios:
+            for f in (flood.CACHE_DIR / name).rglob("*.png"):
+                f.unlink()
+    print(f"Fetching {layer.title.lower()} from Dataforsyningen "
+          f"(the first run takes a while; later ones read the cache)...")
+    try:
+        counts = flood.run(layer)
+    except RuntimeError as err:
+        print(f"fdb flood: {err}", file=sys.stderr)
+        return 1
+    for amount, cells in counts["wet"]:
+        print(f"    {amount:>4g} {layer.unit}  {cells * 100 / counts['cells']:5.1f}% of the map wet")
+    print(f"  overlay {counts['overlay']} -> {layer.overlay_path}")
     return 0
 
 
@@ -156,6 +175,19 @@ def main(argv: list[str] | None = None) -> int:
         help="discard the cached renders and download them again",
     )
     p.set_defaults(func=cmd_noise)
+
+    p = sub.add_parser(
+        "flood",
+        help="rebuild the extreme rain or sea rise grid and overlay "
+             "from Dataforsyningen",
+    )
+    p.add_argument("layer", choices=sorted(flood.FLOODS))
+    p.add_argument(
+        "--refresh",
+        action="store_true",
+        help="discard the cached tiles and download them again",
+    )
+    p.set_defaults(func=cmd_flood)
 
     p = sub.add_parser("distances", help="recompute transit proximity only")
     p.set_defaults(func=cmd_distances)

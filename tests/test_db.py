@@ -9,6 +9,7 @@ def test_a_fresh_database_has_the_noise_column(tmp_path):
     conn = db.connect(tmp_path / "new.db")
     columns = {r[1] for r in conn.execute("PRAGMA table_info(listings)")}
     assert "noise_db" in columns
+    assert {"rain_mm", "sea_m"} <= columns
     conn.close()
 
 
@@ -28,6 +29,7 @@ def test_a_column_added_since_appears_in_an_older_database(tmp_path):
     columns = {r[1] for r in conn.execute("PRAGMA table_info(listings)")}
     assert "noise_db" in columns
     assert "dist_motorway_m" in columns
+    assert {"rain_mm", "sea_m"} <= columns
     # Migrating is adding columns, not starting again.
     assert conn.execute("SELECT COUNT(*) FROM listings").fetchone()[0] == 1
     conn.close()

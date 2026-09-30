@@ -13,7 +13,7 @@ import shutil
 import sqlite3
 from pathlib import Path
 
-from . import clip, noise
+from . import clip, flood, noise
 from .config import GEO_DIR, STATIONS_PATH, VIEW_BBOX
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -54,7 +54,7 @@ LIST_COLUMNS = [
     "net_mortgage",
     "dist_s_train_m", "nearest_s_train", "dist_metro_m", "nearest_metro",
     "dist_letbane_m", "nearest_letbane", "dist_regional_m", "nearest_regional",
-    "dist_motorway_m", "noise_db",
+    "dist_motorway_m", "noise_db", "rain_mm", "sea_m",
 ]
 
 
@@ -231,6 +231,13 @@ def run(
             (out / "data/geo").mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, out / "data/geo" / source.name)
             written["noise"] = True
+    # The two water maps are the same kind of thing, and absent the same way.
+    for layer in flood.FLOODS.values():
+        for source in (layer.overlay_path, layer.meta_path):
+            if source.exists():
+                (out / "data/geo").mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, out / "data/geo" / source.name)
+                written[layer.name] = True
 
     return {
         "listings": len(homes),

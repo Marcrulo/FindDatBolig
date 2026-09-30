@@ -98,6 +98,19 @@
           <output id="noise_max_out">any</output></label>
         <input type="range" id="noise_max" min="0" max="5" step="1" value="5">
       </div>
+      <!-- Open at "any" on the left, and every step to the right asks for a
+           home that stays dry through more water. The steps are the
+           scenarios that were mapped and nothing in between. -->
+      <div class="slider">
+        <label for="rain_min">Dry up to at least (mm of rain)
+          <output id="rain_min_out">any</output></label>
+        <input type="range" id="rain_min" min="0" max="10" step="1" value="0">
+      </div>
+      <div class="slider">
+        <label for="sea_min">Dry up to at least (m of sea rise)
+          <output id="sea_min_out">any</output></label>
+        <input type="range" id="sea_min" min="0" max="9" step="1" value="0">
+      </div>
     </section>
 
     <section class="group">
@@ -152,8 +165,13 @@
     <h2 class="eyebrow">Map filters</h2>
     <div class="systems" id="systems"></div>
     <label class="check layer-check"><input type="checkbox" id="layer-areas"> Ghettos</label>
+    <!-- One wash at a time: switching one on switches the others off. -->
     <label class="check layer-check"><input type="checkbox" id="layer-noise"> Traffic noise</label>
-    <div id="noise-legend" class="noise-legend" hidden></div>
+    <div id="noise-legend" class="wash-legend" hidden></div>
+    <label class="check layer-check"><input type="checkbox" id="layer-rain"> Extreme rain</label>
+    <div id="rain-legend" class="wash-legend" hidden></div>
+    <label class="check layer-check"><input type="checkbox" id="layer-sea"> Sea rise</label>
+    <div id="sea-legend" class="wash-legend" hidden></div>
     <div id="bus-result" class="bus-result" hidden></div>
   </div>
 
@@ -174,6 +192,8 @@
       <option value="days_on_market">Newest listed</option>
       <option value="dist_s_train_m">Closest to S-train</option>
       <option value="noise_db">Quietest first</option>
+      <option value="rain_mm:desc">Driest in heavy rain</option>
+      <option value="sea_m:desc">Safest from sea rise</option>
     </select>
   </div>
 

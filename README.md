@@ -37,7 +37,8 @@ is rate-limiting you; everything else will have built anyway, and
 ## What you can filter on
 
 Price, living area, rooms, year built, energy label, days on market, price
-drops, property type, traffic noise, and free text over address and headline.
+drops, property type, traffic noise, flood risk from extreme rain and from sea
+rise, and free text over address and headline.
 
 The list is deliberately shorter than the data is. A filter earns its place by
 being one somebody narrows on, not by being a column that exists: price per m²,
@@ -104,6 +105,25 @@ output is committed, and never runs in CI: the responses are cached under
 Miljøstyrelsen's servers for anything. It is the one step needing a dependency
 outside the standard library beyond httpx - `uv sync --extra noise` for
 Pillow, to read the PNGs the service sends back.
+
+## Extreme rain and sea rise
+
+The two water maps Boliga shows next to its noise map, from the same source:
+SDFI's hydrological elevation model. One is where water collects after
+15 to 150 mm of rain, the other which land is under water at 0.5 to 6 m of
+sea rise. Each home carries the smallest scenario that puts water within
+20 m of it - the model leaves buildings out of its pools, so the address
+point itself is almost always dry - or "dry" if none of them does. The
+sliders ask for a home that stays dry through at least a chosen amount.
+
+The three washes on the map - noise, rain, sea - are shown one at a time;
+their filters are independent.
+
+`uv run fdb flood rain` and `uv run fdb flood sea` rebuild them, by hand and
+committed, like `fdb noise`. Dataforsyningen needs a free personal token: put
+it in `DATAFORSYNINGEN_TOKEN` or in `data/dataforsyningen.token`, which git
+ignores. Tiles are cached under `data/flood-cache/`; a first run of both is a
+few thousand requests.
 
 ## Working through the results
 
@@ -235,6 +255,9 @@ nearest-first.
   undocumented and is read out of the map's own profile API, which
   `noise.py` records. Airport noise is left out, because for 2022 it exists
   only in the 4 m form.
+- **Extreme rain and sea rise**: Styrelsen for Dataforsyning og Infrastruktur's
+  hydrological elevation model (the `dhm_bluespot_ekstremregn` and
+  `dhm_havvandpaaland` WMTS services on Dataforsyningen), at 6.4 m.
 
 ## Layout
 
@@ -244,7 +267,9 @@ nearest-first.
 | `src/finddatbolig/gtfs.py` | Transit layers and stations, from the GTFS feed |
 | `src/finddatbolig/geo.py` | The motorway layer, from OpenStreetMap |
 | `src/finddatbolig/noise.py` | The noise grid and overlay, from MiljøGIS |
-| `src/finddatbolig/utm.py` | WGS84 to UTM32 and web mercator, for the noise grid |
+| `src/finddatbolig/flood.py` | The rain and sea-rise grids and overlays, from Dataforsyningen |
+| `src/finddatbolig/raster.py` | What those grids and the noise grid share |
+| `src/finddatbolig/utm.py` | WGS84 to UTM32 and web mercator, for the grids |
 | `src/finddatbolig/distances.py` | Transit proximity, precomputed at ingest time |
 | `src/finddatbolig/build.py` | Assembles `site/` — every payload as a static file |
 | `src/finddatbolig/static/` | The front end, which is the whole application |

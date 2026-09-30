@@ -15,6 +15,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from .config import GEO_DIR, STATIONS_PATH
+from .flood import RAIN, SEA, FloodGrid
 from .noise import GRID_PATH, NoiseGrid
 
 EARTH_RADIUS_M = 6_371_000.0
@@ -180,8 +181,10 @@ def update_all(
     conn: sqlite3.Connection,
     stations_path: Path = STATIONS_PATH,
     noise_path: Path = GRID_PATH,
+    rain_path: Path = RAIN.grid_path,
+    sea_path: Path = SEA.grid_path,
 ) -> int:
-    """Fill in the transit-proximity and noise columns for every listing."""
+    """Fill in the transit-proximity, noise and flood columns for every listing."""
     systems = load_stations(stations_path)
 
     motorways = SegmentIndex(_load_segments("motorway"))
@@ -190,6 +193,11 @@ def update_all(
     # run here, in which case the column keeps whatever it already held rather
     # than being wiped by a rescrape.
     noise = NoiseGrid.load(noise_path) if Path(noise_path).exists() else None
+    # The same for the two water maps, built by `fdb flood`.
+    floods = [
+        (layer, FloodGrid.load(path) if Path(path).exists() else None)
+        for layer, path in ((RAIN, rain_path), (SEA, sea_path))
+    ]
 
     rows = conn.execute(
         "SELECT case_id, lat, lon FROM listings WHERE lat IS NOT NULL"
@@ -215,6 +223,10 @@ def update_all(
                 values["regional"][1],
                 round(motorway) if motorway is not None else None,
                 noise.db_at(lat, lon) if noise else None,
+                *(
+                    layer.amount(grid.severity_near(lat, lon)) if grid else None
+                    for layer, grid in floods
+                ),
                 row["case_id"],
             )
         )
@@ -226,7 +238,9 @@ def update_all(
              dist_letbane_m = ?, nearest_letbane = ?,
              dist_regional_m = ?, nearest_regional = ?,
              dist_motorway_m = ?,
-             noise_db = COALESCE(?, noise_db)
+             noise_db = COALESCE(?, noise_db),
+             rain_mm = COALESCE(?, rain_mm),
+             sea_m = COALESCE(?, sea_m)
            WHERE case_id = ?""",
         updates,
     )

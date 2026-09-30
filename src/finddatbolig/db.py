@@ -81,6 +81,12 @@ CREATE TABLE IF NOT EXISTS listings (
     -- the top of the dB Lden band the home stands in, 55 for below the 55 dB
     -- the national mapping starts at
     noise_db            INTEGER,
+    -- derived flood exposure, filled in by distances.py from the flood grids:
+    -- the smallest scenario that puts water within 20 m of the home, in mm of
+    -- rain and in metres of sea rise. 0 means dry in every mapped scenario;
+    -- NULL means the grid was never built here
+    rain_mm             INTEGER,
+    sea_m               REAL,
     -- bookkeeping
     first_seen_at       TEXT,
     last_seen_at        TEXT,

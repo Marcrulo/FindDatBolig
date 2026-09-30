@@ -136,3 +136,47 @@ def test_the_noise_column_is_left_alone_when_the_grid_is_missing(conn, tmp_path)
     distances.update_all(conn, noise_path=tmp_path / "absent.grid")
 
     assert conn.execute("SELECT noise_db FROM listings").fetchone()[0] == 70
+
+
+def test_a_listing_is_given_the_first_flood_scenario_near_it(conn, tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    from finddatbolig import distances, flood
+    from finddatbolig.utm import to_utm32
+
+    # A 7x7 grid of 6.4 m cells centred on City Hall, which covers the 20 m
+    # disc round it. The centre cell is the building and dry; everything
+    # round it is wet from 45 mm (eight of the ten scenarios).
+    east, north = to_utm32(55.6759, 12.5683)
+    origin = (east - 3.5 * flood.RESOLUTION_M, north + 3.5 * flood.RESOLUTION_M)
+    rain = Image.new("L", (7, 7), 8)
+    rain.putpixel((3, 3), 0)
+    rain_path = tmp_path / "rain.grid"
+    flood.write_grid(rain_path, rain, origin, flood.RAIN)
+    sea_path = tmp_path / "sea.grid"
+    flood.write_grid(sea_path, Image.new("L", (7, 7)), origin, flood.SEA)
+
+    conn.executemany(
+        "INSERT INTO listings (case_id, lat, lon) VALUES (?, ?, ?)",
+        [("city-hall", 55.6759, 12.5683), ("roskilde", 55.6415, 12.0803)],
+    )
+    distances.update_all(conn, noise_path=tmp_path / "absent.grid",
+                         rain_path=rain_path, sea_path=sea_path)
+
+    rows = {r["case_id"]: (r["rain_mm"], r["sea_m"])
+            for r in conn.execute("SELECT case_id, rain_mm, sea_m FROM listings")}
+    assert rows["city-hall"] == (45, 0)
+    # Off the grid is dry in every scenario, not unknown.
+    assert rows["roskilde"] == (0, 0)
+
+
+def test_the_flood_columns_are_left_alone_when_the_grids_are_missing(conn, tmp_path):
+    from finddatbolig import distances
+
+    conn.execute(
+        "INSERT INTO listings (case_id, lat, lon, rain_mm, sea_m) "
+        "VALUES ('a', 55.6759, 12.5683, 45, 1.5)"
+    )
+    distances.update_all(conn, noise_path=tmp_path / "absent.grid",
+                         rain_path=tmp_path / "absent-rain.grid",
+                         sea_path=tmp_path / "absent-sea.grid")
+    assert tuple(conn.execute("SELECT rain_mm, sea_m FROM listings").fetchone()) == (45, 1.5)
