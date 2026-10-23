@@ -87,6 +87,14 @@
           <output id="transit_max_out">any</output></label>
         <input type="range" id="transit_max" min="0" max="5000" step="100" value="0">
       </div>
+      <!-- Measured from the edge of the circle the map draws round each
+           listed estate, so 0 is right at the edge. A home inside a circle is
+           never shown, so there is no "any". -->
+      <div class="slider" data-unit="m">
+        <label for="ghetto_min">Distance from ghettos
+          <output id="ghetto_min_out">≥ 0 m</output></label>
+        <input type="range" id="ghetto_min" min="0" max="3000" step="100" value="0">
+      </div>
     </section>
 
     <section class="group">
@@ -154,8 +162,6 @@
 <main>
   <div id="map"></div>
 
-  <div id="active-filters" class="active-filters" hidden></div>
-
   <div id="status" class="status" hidden></div>
 
   <button id="layers-toggle" class="only-narrow" aria-controls="layers"
@@ -164,8 +170,7 @@
   <div id="layers" class="layer-panel">
     <h2 class="eyebrow">Map filters</h2>
     <div class="systems" id="systems"></div>
-    <!-- Switched off for now, not gone: unhide the label to bring it back. -->
-    <label class="check layer-check" hidden><input type="checkbox" id="layer-areas"> Ghettos</label>
+    <label class="check layer-check"><input type="checkbox" id="layer-areas"> Ghettos</label>
     <!-- One wash at a time, so a radio group, with "none" as its way off. -->
     <div class="washes" role="radiogroup" aria-label="Colour the map by">
       <label class="check layer-check"><input type="radio" name="wash" id="layer-none" checked> None</label>

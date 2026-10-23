@@ -23,6 +23,12 @@ STATIC_DIR = Path(__file__).parent / "static"
 IN_VIEW = "lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?"
 IN_VIEW_VALUES = [VIEW_BBOX[0], VIEW_BBOX[2], VIEW_BBOX[1], VIEW_BBOX[3]]
 
+# A listing with no picture is one Boligsiden has taken down - sold or
+# withdrawn - and lingering in the database only because ingest upserts. It is
+# left out of every file, so the totals and the markers agree on what is for
+# sale.
+SHOWN = f"{IN_VIEW} AND image_url IS NOT NULL AND image_url <> ''"
+
 # Property types rarer than this are noise in a filter list.
 MIN_TYPE_COUNT = 10
 
@@ -35,6 +41,11 @@ MIN_FRACTION_OF_PREVIOUS = 0.5
 # listing still shows that figure - but nothing draws them any more, so they
 # are not shipped.
 LAYERS = ["s_train", "metro", "letbane", "regional", "bus", "housing_areas"]
+
+# Drawn as a circle round one point each, and measured to from every home, so
+# these ship as points and unclipped: an estate just outside the view is still
+# near the homes at its edge.
+POINT_LAYERS = {"housing_areas"}
 
 # Every column the front end reads - the list view, the table and the detail
 # panel together. `raw` and `description` are deliberately absent: `raw` is
@@ -72,7 +83,7 @@ def listings(conn: sqlite3.Connection) -> list[dict]:
     conn.row_factory = sqlite3.Row
     sql = (
         f"SELECT {', '.join(LIST_COLUMNS)} FROM listings "
-        f"WHERE lat IS NOT NULL AND {IN_VIEW}"
+        f"WHERE lat IS NOT NULL AND {SHOWN}"
     )
     return [dict(r) for r in conn.execute(sql, IN_VIEW_VALUES)]
 
@@ -93,7 +104,7 @@ def keywords(conn: sqlite3.Connection) -> dict[str, str]:
     """
     sql = (
         "SELECT case_id, title, description FROM listings "
-        f"WHERE lat IS NOT NULL AND {IN_VIEW}"
+        f"WHERE lat IS NOT NULL AND {SHOWN}"
     )
     out = {}
     for case_id, title, description in conn.execute(sql, IN_VIEW_VALUES):
@@ -109,7 +120,7 @@ def meta(conn: sqlite3.Connection) -> dict:
         dict(r)
         for r in conn.execute(
             "SELECT address_type AS value, COUNT(*) AS count FROM listings "
-            f"WHERE address_type IS NOT NULL AND {IN_VIEW} GROUP BY 1 "
+            f"WHERE address_type IS NOT NULL AND {SHOWN} GROUP BY 1 "
             "HAVING COUNT(*) >= ? ORDER BY 2 DESC",
             IN_VIEW_VALUES + [MIN_TYPE_COUNT],
         )
@@ -119,7 +130,7 @@ def meta(conn: sqlite3.Connection) -> dict:
         for r in conn.execute(
             "SELECT municipality_slug AS value, municipality AS name, "
             "COUNT(*) AS count FROM listings WHERE municipality IS NOT NULL "
-            f"AND {IN_VIEW} GROUP BY 1, 2 ORDER BY 3 DESC",
+            f"AND {SHOWN} GROUP BY 1, 2 ORDER BY 3 DESC",
             IN_VIEW_VALUES,
         )
     ]
@@ -129,7 +140,7 @@ def meta(conn: sqlite3.Connection) -> dict:
         "A" if r[0].startswith("A") else r[0]
         for r in conn.execute(
             "SELECT DISTINCT energy_label FROM listings "
-            f"WHERE energy_label IS NOT NULL AND {IN_VIEW}",
+            f"WHERE energy_label IS NOT NULL AND {SHOWN}",
             IN_VIEW_VALUES,
         )
     })
@@ -138,7 +149,7 @@ def meta(conn: sqlite3.Connection) -> dict:
             "SELECT MIN(price) price_min, MAX(price) price_max, "
             "MIN(housing_area) area_min, MAX(housing_area) area_max, "
             "COUNT(*) total, MAX(last_seen_at) updated_at FROM listings "
-            f"WHERE {IN_VIEW}",
+            f"WHERE {SHOWN}",
             IN_VIEW_VALUES,
         ).fetchone()
     )
@@ -150,6 +161,43 @@ def meta(conn: sqlite3.Connection) -> dict:
         # south, west, north, east - the map opens on exactly this.
         "view_bbox": list(VIEW_BBOX),
     }
+
+
+def _ring_centroid(ring: list) -> tuple[float, float, float]:
+    """Area-weighted centre of one ring, and its (signed) area, in degrees.
+
+    Flat degrees are fine at the scale of a housing estate: the error is a
+    few metres, against a circle 800 m across."""
+    a = cx = cy = 0.0
+    for (x0, y0), (x1, y1) in zip(ring, ring[1:]):
+        cross = x0 * y1 - x1 * y0
+        a += cross
+        cx += (x0 + x1) * cross
+        cy += (y0 + y1) * cross
+    if a == 0:
+        xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+        return sum(xs) / len(xs), sum(ys) / len(ys), 0.0
+    return cx / (3 * a), cy / (3 * a), a / 2
+
+
+def centres(collection: dict) -> dict:
+    """Every feature as a point at its centre. A multipolygon is placed at
+    the centre of its largest part, not between its parts."""
+    out = []
+    for f in collection.get("features", []):
+        geom = f.get("geometry") or {}
+        if geom.get("type") == "Polygon":
+            polygons = [geom["coordinates"]]
+        elif geom.get("type") == "MultiPolygon":
+            polygons = geom["coordinates"]
+        else:
+            out.append(f)
+            continue
+        x, y, _ = max(
+            (_ring_centroid(p[0]) for p in polygons), key=lambda c: abs(c[2])
+        )
+        out.append({**f, "geometry": {"type": "Point", "coordinates": [x, y]}})
+    return {**collection, "features": out}
 
 
 def _previous_count(path: Path | None) -> int | None:
@@ -217,8 +265,10 @@ def run(
         source = GEO_DIR / f"{layer}.geojson"
         if not source.exists():
             continue
-        collection = clip.clip_collection(
-            json.loads(source.read_text(encoding="utf-8"))
+        collection = json.loads(source.read_text(encoding="utf-8"))
+        collection = (
+            centres(collection) if layer in POINT_LAYERS
+            else clip.clip_collection(collection)
         )
         _write(out / f"data/geo/{layer}.geojson", collection)
         written[layer] = len(collection["features"])

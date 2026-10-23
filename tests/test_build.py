@@ -21,10 +21,11 @@ def filled(conn):
         conn.execute(
             "INSERT INTO listings (case_id, price, housing_area, address_type,"
             " municipality, municipality_slug, energy_label, lat, lon,"
-            " price_per_area, first_seen_at, last_seen_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            " price_per_area, image_url, first_seen_at, last_seen_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (case_id, price, area, typ, muni.title(), muni, energy, lat, lon,
-             price // area, "2026-08-01T00:00:00+00:00", "2026-08-31T00:00:00+00:00"),
+             price // area, f"https://img.example/{case_id}.jpg",
+             "2026-08-01T00:00:00+00:00", "2026-08-31T00:00:00+00:00"),
         )
     conn.commit()
     return conn
@@ -248,3 +249,42 @@ def test_the_flood_overlays_are_deployed_and_optional(filled, tmp_path, monkeypa
     assert (out / "data/geo/rain.json").exists()
     assert not (out / "data/geo/sea.png").exists()
     assert counts["layers"].get("rain") and "sea" not in counts["layers"]
+
+
+def test_a_home_with_no_picture_is_not_written(filled, tmp_path):
+    """Boligsiden drops the pictures of a home it has taken down, and the
+    database keeps the row because ingest upserts. It is not for sale, so it
+    is not on the map and not in the totals either."""
+    filled.execute("UPDATE listings SET image_url = NULL WHERE case_id = 'a'")
+    filled.execute("UPDATE listings SET image_url = '' WHERE case_id = 'b'")
+    filled.execute(
+        "INSERT INTO listings (case_id, price, housing_area, lat, lon, image_url,"
+        " first_seen_at, last_seen_at) VALUES ('c', 1, 1, 55.7, 12.5,"
+        " 'https://img.example/c.jpg', '2026-08-01', '2026-08-31')"
+    )
+    build.run(filled, tmp_path)
+    written = json.loads((tmp_path / "data/listings.json").read_text())
+    assert [l["case_id"] for l in written] == ["c"]
+    assert json.loads((tmp_path / "data/meta.json").read_text())["bounds"]["total"] == 1
+    assert list(json.loads((tmp_path / "data/search.json").read_text())) == ["c"]
+
+
+def test_housing_areas_ship_as_centre_points():
+    """The map draws a circle round each estate and the filter measures to
+    its centre, so an outline becomes the point in the middle of it."""
+    square = [[12.0, 55.0], [12.2, 55.0], [12.2, 55.2], [12.0, 55.2], [12.0, 55.0]]
+    small = [[13.0, 56.0], [13.01, 56.0], [13.01, 56.01], [13.0, 56.0]]
+    out = build.centres({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"n": 1},
+         "geometry": {"type": "Polygon", "coordinates": [square]}},
+        {"type": "Feature", "properties": {"n": 2},
+         "geometry": {"type": "MultiPolygon", "coordinates": [[small], [square]]}},
+        {"type": "Feature", "properties": {"n": 3},
+         "geometry": {"type": "Point", "coordinates": [12.5, 55.5]}},
+    ]})
+    coords = [f["geometry"]["coordinates"] for f in out["features"]]
+    assert all(f["geometry"]["type"] == "Point" for f in out["features"])
+    assert coords[0] == pytest.approx([12.1, 55.1])
+    assert coords[1] == pytest.approx([12.1, 55.1]), "the largest part wins"
+    assert coords[2] == [12.5, 55.5]
+    assert [f["properties"]["n"] for f in out["features"]] == [1, 2, 3]

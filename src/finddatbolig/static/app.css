@@ -785,6 +785,8 @@ tbody tr:hover { background: var(--panel-2); }
   paint-order: stroke;
   filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.45));
 }
+/* Starred: amber, the one warm colour among the markers. */
+.house-marker.favorite .house-pin { fill: #f5a300; }
 
 .station-dot {
   background: #fff;
@@ -915,8 +917,7 @@ tbody tr:hover { background: var(--panel-2); }
 
   /* The panel is opaque and covers this ground anyway; hiding it outright
      stops a third row of chips peeking out below the sheet's edge. */
-  body.layers-open .view-toggle,
-  body.layers-open .active-filters { display: none; }
+  body.layers-open .view-toggle { display: none; }
 
   /* Left above the sheet as the way back out, since everything else up here
      has gone. Lit, so it reads as the control that is currently doing
@@ -931,49 +932,6 @@ tbody tr:hover { background: var(--panel-2); }
     line-height: 33px;
     margin-bottom: 6px;
   }
-}
-
-/* ---------- active filter summary ---------- */
-
-.active-filters {
-  position: absolute;
-  top: 60px;
-  left: 12px;
-  right: 256px;
-  z-index: 500;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.active-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  padding: 4px 9px;
-  border-radius: 20px;
-  background: rgba(23, 29, 38, 0.94);
-  border: 1px solid var(--edge);
-  color: var(--text);
-  backdrop-filter: blur(8px);
-  font-variant-numeric: tabular-nums;
-}
-.active-chip:hover { border-color: var(--accent); }
-.active-chip .k {
-  font-family: "Barlow Condensed", sans-serif;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--text-dim);
-  font-size: 11.5px;
-}
-.active-chip .x { color: var(--text-dim); font-size: 14px; line-height: 1; }
-.active-chip:hover .x { color: var(--accent); }
-.active-chip.static:hover { border-color: var(--edge); }
-
-.clear-all {
-  border-style: dashed;
-  color: var(--text-dim);
 }
 
 /* ---------- status line: empty results, failures ---------- */
@@ -1018,12 +976,7 @@ tbody tr:hover { background: var(--panel-2); }
 
 
 
-/* With the layer panel folded behind a button, the corner is free: the chips
-   run the full width, and sit directly under the row of buttons rather than
-   being pushed clear of a panel that is no longer there. */
 @media (max-width: 860px) {
-  .active-filters { right: 12px; top: 58px; }
-
   /* iOS Safari zooms the whole page in when a field smaller than 16px takes
      focus, and does not zoom back out. Every filter field is 13px, so every
      one of them did that; the keyword box, which is typed into over and over
@@ -1035,11 +988,6 @@ tbody tr:hover { background: var(--panel-2); }
   input[type="text"],
   input[type="password"],
   select { font-size: 16px; }
-
-  /* Several keywords join into one chip up there, which can easily outgrow a
-     phone screen. Let it wrap inside itself rather than push the bar off the
-     side of the map. */
-  .active-chip { max-width: 100%; overflow-wrap: anywhere; }
 
   /* The offer is the way a keyword gets finished down here, so it is sized
      to be tapped rather than noticed. */
@@ -1117,7 +1065,6 @@ tbody tr:hover { background: var(--panel-2); }
 /* ---------- the table view owns the screen ---------- */
 
 body.table-open #layers,
-body.table-open #active-filters,
 body.table-open #status,
 body.table-open #reopen { display: none; }
 body.table-open #detail { z-index: 800; }

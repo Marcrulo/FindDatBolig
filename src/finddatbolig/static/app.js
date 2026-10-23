@@ -198,6 +198,13 @@ const AREA_STYLE = {
   omdannelsesomraade:   "#4a0d6b",
 };
 
+/* Every estate is drawn as the same circle round its centre. The ministry
+   publishes no boundaries, and the outlines OSM had for two of them made
+   those two look more certain than the rest. The distance filter measures
+   from the edge of the circle, not its centre: 0 is right at the edge, and a
+   home inside a circle is never shown. */
+const AREA_RADIUS_M = 400;
+
 /* ---------- filters ---------- */
 
 /* Multi-value filters. Each becomes repeated parameters of its own name, and
@@ -351,6 +358,17 @@ function matchesFilters(l, p) {
     if (!near) return false;
   }
 
+  /* A floor on the distance to the edge of the nearest circle, never below
+     0 - whatever a link asks for, a home inside a circle stays hidden. A
+     home with no distance is one measured against nothing - the layer did not
+     arrive - and hiding every home over a missing file would be the wrong
+     answer to a filter that is always on. */
+  {
+    const floor = Math.max(asNumber(p.get("ghetto_min")) ?? 0, 0);
+    const d = asNumber(l.dist_ghetto_m);
+    if (d != null && d < floor) return false;
+  }
+
   {
     // An empty value here just means the chip list is unset - nothing was
     // deliberately chosen, so it matches everything. That is not the same
@@ -452,6 +470,12 @@ function params() {
   {
     const v = +document.getElementById("transit_max").value;
     if (v > 0) p.set("transit_max", v);   // 0 on the slider means "no limit"
+  }
+
+  {
+    // At 0 the slider is where it rests, which is not worth a key.
+    const v = +document.getElementById("ghetto_min").value;
+    if (v > 0) p.set("ghetto_min", v);
   }
 
   /* An unset slider is no limit, not step 0. Step 0 is the strictest setting
@@ -651,7 +675,6 @@ function refresh() {
 
 async function load() {
   history.replaceState(null, "", "?" + params());
-  renderActiveFilters();
   renderKeywordTags();
   renderKeywordPending();
 
@@ -753,6 +776,7 @@ const FILTER_LABELS = [
   { keys: ["year_min"], label: "Built", fmt: a => "from " + a },
   { keys: ["dom_min", "dom_max"], label: "Days listed", fmt: range },
   { keys: ["transit_max"], label: "Public transport", fmt: a => "≤ " + metres(a) },
+  { keys: ["ghetto_min"], label: "Ghettos", fmt: a => "≥ " + metres(asNumber(a)) },
   { keys: ["noise_max"], label: "Noise", fmt: a => "≤ " + a + " dB" },
   { keys: ["rain_min"], label: "Rain", fmt: a => "dry to " + a + " mm" },
   { keys: ["sea_min"], label: "Sea rise", fmt: a => "dry to " + a + " m" },
@@ -797,38 +821,18 @@ function clearKeys(keys) {
   }
 }
 
-/* The sidebar is long enough that a filter set twenty controls ago is out of
-   sight. This keeps every active one visible, and removable, over the map. */
-function renderActiveFilters() {
-  const bar = document.getElementById("active-filters");
-  const active = activeFilters();
-  if (!active.length) { bar.hidden = true; bar.innerHTML = ""; return; }
-
-  bar.hidden = false;
-  bar.innerHTML = active.map(f =>
-    `<button class="active-chip" data-keys="${f.keys.join(",")}" title="Remove this filter">
-       <span class="k">${f.label}</span> ${esc(f.text)} <span class="x">&times;</span>
-     </button>`
-  ).join("") + `<button class="active-chip clear-all">Clear all</button>`;
-
-  bar.querySelectorAll(".active-chip[data-keys]").forEach(b => {
-    b.onclick = () => { clearKeys(b.dataset.keys.split(",")); load(); };
-  });
-  bar.querySelector(".clear-all").onclick = () => document.getElementById("reset").click();
-}
-
 /* ---------- houses on the map ---------- */
 
 /* A house, drawn once and reused for every listing: a gable and a body, in a
-   single colour. Nothing about a home's price or size is encoded in the mark,
-   so nothing about it varies. */
+   single colour. Nothing about a home's price or size is encoded in the mark;
+   the one thing that varies it is whether you starred it. */
 const HOUSE_SVG =
   `<svg class="house-pin" viewBox="0 0 16 16" width="17" height="17" aria-hidden="true">` +
   `<path d="M8 1.2 15 7v.9h-1.9V15H2.9V7.9H1V7z"/></svg>`;
 
-function pinIcon() {
+function pinIcon(favorite = false) {
   return L.divIcon({
-    className: "house-marker",
+    className: favorite ? "house-marker favorite" : "house-marker",
     html: HOUSE_SVG,
     iconSize: [17, 17],
     iconAnchor: [8, 15],
@@ -836,11 +840,34 @@ function pinIcon() {
 }
 
 
+const favoriteIds = () => new Set((state.favorites || []).map(f => f.case_id));
+
+// Starred homes sit on top of their neighbours, so a pile of pins cannot bury one.
+function paintMarker(m, favorite) {
+  m.favorite = favorite;
+  m.setIcon(pinIcon(favorite));
+  m.setZIndexOffset(favorite ? 1000 : 0);
+}
+
+/* Only the markers whose star changed are touched: re-icon eight thousand
+   for one click is work you can feel on a phone. */
+function paintFavoriteMarkers() {
+  if (!state.markers) return;
+  const ids = favoriteIds();
+  for (const [caseId, m] of state.markers) {
+    const on = ids.has(caseId);
+    if (m.favorite !== on) paintMarker(m, on);
+  }
+}
+
 function drawHouses() {
   houses.clearLayers();
   state.markers = new Map();
+  const ids = favoriteIds();
   const markers = state.listings.map(l => {
     const m = L.marker([l.lat, l.lon], { icon: pinIcon() });
+    if (ids.has(l.case_id)) paintMarker(m, true);
+    else m.favorite = false;
     m.bindPopup(() => popupHtml(l), { closeButton: false });
     m.on("click", () => showDetail(l.case_id));
     state.markers.set(l.case_id, m);
@@ -1035,24 +1062,43 @@ async function loadStations() {
 
 /* ---------- designated housing areas ---------- */
 
+/* Straight-line metres, in the same local flat projection as the bus
+   distances - accurate to well under a metre at these ranges. */
+function distanceM(lat, lon, lat2, lon2) {
+  const mx = M_PER_DEG_LAT * Math.cos(lat * Math.PI / 180);
+  return Math.hypot((lon2 - lon) * mx, (lat2 - lat) * M_PER_DEG_LAT);
+}
+
+/* Each home's distance to the edge of the nearest circle - negative inside
+   one - attached to the listing like the keywords are, so matchesFilters
+   stays a plain function of a listing. */
+function measureAreaDistances(listings, centres) {
+  for (const l of listings) {
+    let best = null;
+    for (const [lat, lon] of centres) {
+      const d = distanceM(l.lat, l.lon, lat, lon);
+      if (best === null || d < best) best = d;
+    }
+    l.dist_ghetto_m = best === null ? null : Math.round(best - AREA_RADIUS_M);
+  }
+}
+
 async function loadHousingAreas() {
   const geo = await fetchJson("data/geo/housing_areas.geojson");
   if (!geo) return;
 
+  const centres = (geo.features || [])
+    .filter(f => f.geometry && f.geometry.type === "Point")
+    .map(f => [f.geometry.coordinates[1], f.geometry.coordinates[0]]);
+  measureAreaDistances(state.all, centres);
+
   L.geoJSON(geo, {
-    style: f => ({
-      color: AREA_STYLE[f.properties.category] || "#9145b8",
-      weight: 2,
-      opacity: 0.9,
-      fillOpacity: 0.28,
-    }),
-    // A point means the extent is unknown, so it gets a fixed circle rather
-    // than a shape implying a boundary. A "nearby" match is fainter and
-    // dashed again, because it is only a feature named after the estate.
+    // A "nearby" match is fainter and dashed, because it is only a feature
+    // named after the estate.
     pointToLayer: (f, latlng) => {
       const approximate = f.properties.precision !== "area";
-      return L.circleMarker(latlng, {
-        radius: approximate ? 9 : 11,
+      return L.circle(latlng, {
+        radius: AREA_RADIUS_M,
         color: AREA_STYLE[f.properties.category] || "#9145b8",
         weight: 2,
         opacity: approximate ? 0.75 : 0.95,
@@ -1068,9 +1114,7 @@ async function loadHousingAreas() {
         <div class="a">${esc(p.municipality)} &middot; ${num(p.residents)} residents</div>
         <div class="a">${esc(p.category_danish)}, official list of 1 Dec 2025</div>
         <div class="a">${p.precision === "area"
-          ? (p.shape === "boundary"
-              ? "Outline from OpenStreetMap. Approximate - the ministry publishes no boundaries."
-              : "Location from OpenStreetMap. Extent not mapped.")
+          ? `Location from OpenStreetMap; the circle is ${AREA_RADIUS_M} m round it. The ministry publishes no boundaries.`
           : `Approximate location, taken from &ldquo;${esc(p.matched)}&rdquo; &mdash; a feature named after the estate, not the estate itself.`}</div>
       </div>`);
     },
@@ -1290,6 +1334,7 @@ function showDetail(caseId) {
         <div><dt>Days listed</dt><dd>${num(l.days_on_market)}</dd></div>
         <div><dt>Price change</dt><dd>${esc(l.price_change_pct ? l.price_change_pct + " %" : "None")}</dd></div>
         <div><dt>To motorway</dt><dd>${metres(l.dist_motorway_m)}</dd></div>
+        <div><dt>To nearest ghetto</dt><dd>${l.dist_ghetto_m < 0 ? "Inside" : metres(l.dist_ghetto_m)}</dd></div>
         <div><dt>Traffic noise</dt><dd title="dB Lden from the 2022 national mapping: road, rail and Metro/Letbane, whichever is loudest here">${noiseLabel(l.noise_db)}</dd></div>
         <div><dt>Extreme rain</dt><dd title="The smallest rain scenario, 15 to 150 mm, that puts water within 20 m of the home, in SDFI's hydrological elevation model">${rainLabel(l.rain_mm)}</dd></div>
         <div><dt>Sea rise</dt><dd title="The smallest sea rise, 0.5 to 6 m, that puts water within 20 m of the home, in SDFI's hydrological elevation model">${seaLabel(l.sea_m)}</dd></div>
@@ -1588,6 +1633,7 @@ function renderFavorites() {
     star.title = pressed ? "Remove from favorites" : "Save to favorites";
   }
 
+  paintFavoriteMarkers();
   if (!document.getElementById("favorites").hidden) renderFavoritesList();
 }
 
@@ -1855,6 +1901,14 @@ async function init() {
   }
 
   {
+    const input = document.getElementById("ghetto_min");
+    const out = document.getElementById("ghetto_min_out");
+    const sync = () => { out.textContent = "≥ " + metres(+input.value); };
+    input.addEventListener("input", sync);
+    sync();
+  }
+
+  {
     // The label already says dB, so the value is just the number.
     const input = document.getElementById("noise_max");
     const out = document.getElementById("noise_max_out");
@@ -1879,7 +1933,8 @@ async function init() {
     });
     Object.values(chosen).forEach(s => s.clear());
     document.querySelectorAll(".chip").forEach(c => c.setAttribute("aria-pressed", "false"));
-    document.querySelectorAll(".slider output").forEach(o => { o.textContent = "any"; });
+    // Each slider names its own resting place; not every one of them is "any".
+    document.querySelectorAll(".slider input").forEach(i => i.dispatchEvent(new Event("input")));
     load();
   };
 

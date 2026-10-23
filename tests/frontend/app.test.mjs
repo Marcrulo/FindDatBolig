@@ -3,7 +3,8 @@ import { loadApp, dom } from "./harness.mjs";
 
 const app = loadApp(["range", "walk", "metres", "kr", "num", "digitsOnly", "grouped",
                      "proximityRows", "energyLabel", "googleMapsUrl", "energyStep",
-                     "FILTER_LABELS", "esc", "renderActiveFilters", "chosen"]);
+                     "FILTER_LABELS", "esc", "chosen", "measureAreaDistances",
+                     "pinIcon", "state", "paintFavoriteMarkers"]);
 
 const tests = {
   "a range reads differently with one end missing"() {
@@ -116,59 +117,37 @@ const tests = {
       "https://www.google.com/maps/search/?api=1&query=55.6761,12.5683");
   },
 
-  /* This was a real hole, not a hypothetical one. The filter bar printed the
-     search term straight into innerHTML, so ?q=<img src=x onerror=...> ran.
-     It cost nothing on 127.0.0.1; on marcrulo.github.io every Pages project
-     on the account shares one origin, so a crafted link reached the DOM and
-     localStorage of every other page hosted there. */
-  "a crafted ?q= or ?kw= cannot put live markup in the filter bar"() {
-    /* Render the same bar twice and compare the tags. The payload is allowed
-       to appear as text - it is the reader's own search term, shown back to
-       them - but it must not contribute a single tag. Grepping for "onerror="
-       would not do: that substring survives escaping, harmlessly, as text.
-
-       Both boxes are checked. They print through the same formatter, which is
-       exactly why the second one is easy to add and cheap to keep: the day
-       someone gives the keyword chip its own markup, this fails. */
-    /* The two boxes hold their value in different places now - the address
-       box in the input, a keyword in the committed tags - so each is set the
-       way the app itself would have set it. */
-    const render = (which, value) => {
-      if (which === "q") dom("q").value = value;
-      else app.chosen.kw.add(value);
-      try { app.renderActiveFilters(); }
-      finally { dom("q").value = ""; app.chosen.kw.clear(); }
-      const html = String(dom("active-filters").innerHTML);
-      return { html, tags: html.match(/<[^>]*>/g) || [] };
-    };
-
-    const payload = `<img src=x onerror=alert(document.domain)>`;
-    for (const [id, label] of [["q", "Address"], ["kw", "Keyword"]]) {
-      const benign = render(id, "roskilde");
-      const hostile = render(id, payload);
-
-      // It has to have rendered at all, or the rest of this proves nothing.
-      assert.ok(benign.html.includes(label),
-        `the filter bar never rendered ${id}: ${benign.html}`);
-      assert.deepStrictEqual(hostile.tags, benign.tags,
-        `${id} put markup in the bar: ${hostile.html}`);
-      assert.ok(!hostile.html.includes(payload),
-        `the raw ${id} payload reached innerHTML: ${hostile.html}`);
-      // Escaped, not silently dropped - the reader still sees what they typed.
-      assert.ok(hostile.html.includes("&lt;img"),
-        `${id} was dropped rather than escaped: ${hostile.html}`);
-    }
+  "every home is measured to the edge of its nearest estate's circle"() {
+    const homes = [{ lat: 55.7, lon: 12.5 }, { lat: 55.71, lon: 12.5 }];
+    app.measureAreaDistances(homes, [[55.7, 12.5], [55.8, 12.5]]);
+    // At the centre: a whole radius inside the circle.
+    assert.strictEqual(homes[0].dist_ghetto_m, -400);
+    // A hundredth of a degree of latitude is 1113 m from the centre.
+    assert.strictEqual(homes[1].dist_ghetto_m, 1113 - 400);
+    // Nothing to measure against is unknown, not far away.
+    app.measureAreaDistances(homes, []);
+    assert.strictEqual(homes[0].dist_ghetto_m, null);
   },
-
-  "ticking the parking box puts it in the URL and on the filter bar"() {
-    /* The boolean filters have always worked from a link; this is the first
-       with a control behind it, so the path from the checkbox to the query is
-       new and worth one test. */
-    dom("parking").checked = true;
-    try { app.renderActiveFilters(); } finally { dom("parking").checked = false; }
-    const html = String(dom("active-filters").innerHTML);
-    assert.ok(html.includes("Garage / carport"),
-      `the parking chip never rendered: ${html}`);
+  "only the markers whose star changed are repainted"() {
+    const painted = [];
+    const marker = id => ({ favorite: false, setIcon() { painted.push(id); },
+                            setZIndexOffset() {} });
+    app.state.markers = new Map([["a", marker("a")], ["b", marker("b")]]);
+    app.state.favorites = [{ case_id: "b" }];
+    try {
+      app.paintFavoriteMarkers();
+      assert.deepStrictEqual(painted, ["b"]);
+      assert.strictEqual(app.state.markers.get("b").favorite, true);
+      app.paintFavoriteMarkers();
+      assert.deepStrictEqual(painted, ["b"], "nothing changed, nothing repainted");
+      app.state.favorites = null;
+      app.paintFavoriteMarkers();
+      assert.deepStrictEqual(painted, ["b", "b"]);
+      assert.strictEqual(app.state.markers.get("b").favorite, false);
+    } finally {
+      app.state.markers = null;
+      app.state.favorites = null;
+    }
   },
 
   "escaping closes the attribute quotes too, not just the angle brackets"() {

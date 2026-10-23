@@ -259,6 +259,23 @@ const tests = {
     assert.deepStrictEqual(app.queryListings(
       homes, new URLSearchParams("kw=garage")).total, 0);
   },
+  "the ghetto slider is a floor that never goes inside the circles"() {
+    const homes = [
+      { case_id: "inside", dist_ghetto_m: -50 },
+      { case_id: "edge", dist_ghetto_m: 0 },
+      { case_id: "near", dist_ghetto_m: 300 },
+      { case_id: "far", dist_ghetto_m: 2500 },
+      // Measured against nothing: the layer never arrived.
+      { case_id: "unmeasured" },
+    ];
+    const ids = q => new Set(app.queryListings(homes, new URLSearchParams(q))
+      .listings.map(l => l.case_id));
+    assert.deepStrictEqual(ids("ghetto_min=500"), new Set(["far", "unmeasured"]));
+    assert.deepStrictEqual(ids("ghetto_min=3000"), new Set(["unmeasured"]));
+    // No key, or a link asking for less, still stops at the circle's edge.
+    assert.deepStrictEqual(ids(""), new Set(["edge", "near", "far", "unmeasured"]));
+    assert.deepStrictEqual(ids("ghetto_min=-200"), new Set(["edge", "near", "far", "unmeasured"]));
+  },
   "an empty tag is not a filter for nothing"() {
     // A stray "?kw=" in a hand-edited link must not hide every home.
     assert.deepStrictEqual(kwIds(""), new Set(["a", "b"]));

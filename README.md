@@ -38,7 +38,12 @@ is rate-limiting you; everything else will have built anyway, and
 
 Price, living area, rooms, year built, energy label, days on market, price
 drops, property type, traffic noise, flood risk from extreme rain and from sea
-rise, and free text over address and headline.
+rise, distance from the nearest officially listed housing area ("ghetto",
+measured from the edge of the 400 m circle the map draws round each one, so a
+home inside a circle is never shown), and free text over address and headline.
+
+A listing with no picture is left out of the build altogether: Boligsiden
+drops the pictures of a home it has taken down, so it is no longer for sale.
 
 The list is deliberately shorter than the data is. A filter earns its place by
 being one somebody narrows on, not by being a column that exists: price per m²,
