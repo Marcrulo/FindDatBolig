@@ -137,8 +137,7 @@ def test_a_build_that_quietly_dropped_a_layer_fails(filled, tmp_path):
     """A missing layer is invisible on the map - the toggle is just dead.
     This reads the committed assets/, which is what CI will read too."""
     counts = build.run(filled, tmp_path)
-    for layer in ("s_train", "metro", "regional", "letbane", "bus",
-                  "housing_areas"):
+    for layer in ("s_train", "metro", "regional", "letbane", "housing_areas"):
         assert (tmp_path / f"data/geo/{layer}.geojson").exists(), layer
         assert counts["layers"][layer] > 0, f"{layer} clipped away to nothing"
 
@@ -149,7 +148,7 @@ def test_the_roads_are_built_but_not_shipped(filled, tmp_path):
     # draws it, so nothing needs it over the wire.
     assert (GEO_DIR / "motorway.geojson").exists(), "still needed for distances"
     build.run(filled, tmp_path)
-    for layer in ("motorway", "ring"):
+    for layer in ("motorway", "ring", "bus"):
         assert not (tmp_path / f"data/geo/{layer}.geojson").exists(), layer
 
 
@@ -288,3 +287,84 @@ def test_housing_areas_ship_as_centre_points():
     assert coords[1] == pytest.approx([12.1, 55.1]), "the largest part wins"
     assert coords[2] == [12.5, 55.5]
     assert [f["properties"]["n"] for f in out["features"]] == [1, 2, 3]
+
+
+def test_the_build_carries_the_commute_and_its_workplaces(filled, tmp_path):
+    from finddatbolig.config import WORKPLACES
+
+    build.run(filled, tmp_path)
+    listing = json.loads((tmp_path / "data/listings.json").read_text())[0]
+    meta = json.loads((tmp_path / "data/meta.json").read_text())
+    for w in WORKPLACES:
+        assert w["column"] in listing
+    assert [w["address"] for w in meta["commute"]["workplaces"]] == [
+        w["address"] for w in WORKPLACES
+    ]
+
+
+def test_a_home_the_latest_scrape_did_not_return_is_not_written(filled, tmp_path):
+    """A sold home usually just stops coming back from Boligsiden, and its
+    row keeps the picture it had. Missing from the latest scrape of its
+    municipality means no longer for sale."""
+    filled.execute(
+        "INSERT INTO listings (case_id, price, housing_area, municipality_slug,"
+        " lat, lon, image_url, first_seen_at, last_seen_at) VALUES ('sold', 1, 1,"
+        " 'koebenhavn', 55.7, 12.5, 'https://img.example/sold.jpg',"
+        " '2026-07-01', '2026-08-01')"
+    )
+    build.run(filled, tmp_path)
+    written = {l["case_id"] for l in json.loads((tmp_path / "data/listings.json").read_text())}
+    assert "sold" not in written
+    assert json.loads((tmp_path / "data/meta.json").read_text())["bounds"]["total"] == 2
+
+
+def test_scraping_one_municipality_hides_nothing_elsewhere(filled, tmp_path):
+    # `fdb ingest koebenhavn` moved Copenhagen on; Gentofte's last scrape is
+    # still its latest, so its home is still for sale.
+    filled.execute(
+        "UPDATE listings SET last_seen_at = '2026-09-07T00:00:00+00:00'"
+        " WHERE municipality_slug = 'koebenhavn'"
+    )
+    build.run(filled, tmp_path)
+    written = {l["case_id"] for l in json.loads((tmp_path / "data/listings.json").read_text())}
+    assert written == {"a", "b"}
+
+
+def test_each_home_s_journeys_are_a_file_of_their_own(filled, tmp_path):
+    """Only the panel reads a journey, one home at a time, so opening a house
+    fetches that house's and nothing else."""
+    trip = {"leave": 1, "arrive": 2, "legs": [["walk", 1, [[55.7, 12.5], [55.71, 12.5]]]]}
+    filled.execute(
+        "UPDATE listings SET commute_1_journey = ? WHERE case_id = 'a'",
+        (json.dumps(trip),),
+    )
+    stale = tmp_path / "data/journeys/sold-last-week.json"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("[]")
+
+    build.run(filled, tmp_path)
+    written = json.loads((tmp_path / "data/journeys/a.json").read_text())
+    assert written[0] == trip and written[1] is None
+    # No journey at all, no file; and nothing left over from the last build.
+    assert not (tmp_path / "data/journeys/b.json").exists()
+    assert not stale.exists()
+
+
+def test_every_build_is_stamped_so_its_journeys_are_new_urls(filled, tmp_path, monkeypatch):
+    """Journeys are fetched long after the page loads, where a hard reload
+    does not reach; the stamp in their URL is what keeps a browser from
+    drawing the last build's."""
+    stamps = iter(["2026-10-25T07:00:00", "2026-10-26T04:00:00"])
+
+    class Clock:
+        @staticmethod
+        def now(tz):
+            from datetime import datetime
+            return datetime.fromisoformat(next(stamps))
+
+    monkeypatch.setattr(build, "datetime", Clock)
+    build.run(filled, tmp_path / "one")
+    build.run(filled, tmp_path / "two")
+    first = json.loads((tmp_path / "one/data/meta.json").read_text())["build"]
+    second = json.loads((tmp_path / "two/data/meta.json").read_text())["build"]
+    assert first and second and first != second

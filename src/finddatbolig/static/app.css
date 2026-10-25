@@ -126,6 +126,27 @@ body.filters-collapsed .view-toggle { left: 108px; }
   line-height: 1;
 }
 
+/* Whose view: a person and a name, beside the title. One button, since
+   there are two views and a click can only mean the other one. */
+.brand-text { min-width: 0; flex: 1; }
+.brand-title { display: flex; align-items: center; gap: 8px; }
+.view-switch {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 13px;
+  fill: currentColor;
+}
+.view-switch svg { display: block; }
+
+/* What a view hides is not drawn at all, so it takes no space either. */
+body.view-marcus [data-hide-in~="marcus"],
+body.view-dennis [data-hide-in~="dennis"] { display: none !important; }
+
 .brand-sub {
   margin: 3px 0 0;
   font-size: 11.5px;
@@ -431,22 +452,6 @@ main { position: relative; height: 100vh; }
    home is filtered on keeps its edges - only the picture is. */
 .wash-overlay { image-rendering: auto; }
 
-.bus-result {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--edge);
-  max-height: 190px;
-  overflow-y: auto;
-}
-.bus-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 3px 0;
-  font-size: 12.5px;
-  color: var(--text-dim);
-  font-variant-numeric: tabular-nums;
-}
 .area-tag {
   display: inline-block;
   font-family: "Barlow Condensed", sans-serif;
@@ -458,19 +463,6 @@ main { position: relative; height: 100vh; }
   border-radius: 3px;
   padding: 2px 7px;
   margin-bottom: 6px;
-}
-
-.bus-badge {
-  font-family: "Barlow Condensed", sans-serif;
-  font-weight: 700;
-  font-size: 12px;
-  background: #f5c400;
-  border: 1px solid #f5c400;
-  border-radius: 3px;
-  padding: 1px 6px;
-  color: #2a2200;
-  min-width: 34px;
-  text-align: center;
 }
 
 .view-toggle {
@@ -595,6 +587,23 @@ tbody tr:hover { background: var(--panel-2); }
 }
 
 .detail-img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: var(--panel-2); }
+
+/* The way out to the listing sits on the photo itself, across its foot as
+   Close sits across its head, so it is the first thing under the eye rather
+   than the last thing in a long panel. A fade behind it keeps it legible on
+   a white kitchen; without a photo it is simply the top of the panel. */
+.detail-hero { position: relative; }
+.detail-hero .detail-links {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  margin: 0;
+  padding: 28px 14px 12px;
+  background: linear-gradient(to top, rgba(16, 20, 26, 0.75), rgba(16, 20, 26, 0));
+}
+.detail-hero.no-img .detail-links { position: static; background: none; padding: 52px 18px 0; }
+.detail-hero .detail-link.ghost-link { background: rgba(16, 20, 26, 0.8); border-color: rgba(255, 255, 255, 0.25); }
 .detail-body { padding: 16px 18px; }
 .detail-actions {
   position: absolute;
@@ -602,6 +611,9 @@ tbody tr:hover { background: var(--panel-2); }
   right: 12px;
   display: flex;
   gap: 6px;
+  /* Over the photo, whose wrapper is positioned too (for the links across
+     its foot) and comes later in the panel, so would otherwise paint on top. */
+  z-index: 2;
 }
 .detail-actions button { background: rgba(16, 20, 26, 0.8); }
 
@@ -626,6 +638,11 @@ tbody tr:hover { background: var(--panel-2); }
   font-variant-numeric: tabular-nums;
 }
 .detail-addr { margin: 2px 0 14px; color: var(--text-dim); font-size: 13.5px; }
+/* The energy label follows the home type on the address line: what the home
+   is, and how much it costs to heat, read together. No label, no chip. */
+.detail-addr .energy { margin-left: 4px; vertical-align: 1px; }
+/* The type and its label wrap as one, never the label alone. */
+.detail-addr .addr-type { white-space: nowrap; }
 
 .spec {
   display: grid;
@@ -646,6 +663,15 @@ tbody tr:hover { background: var(--panel-2); }
   color: var(--text-dim);
 }
 .spec dd { margin: 1px 0 0; font-variant-numeric: tabular-nums; font-weight: 600; }
+/* One cell holding two figures, lot and basement, divided by the same hair
+   line as the grid around it - the cell split down the middle. */
+.spec .split { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; padding: 0; background: var(--edge); }
+/* Half the width, so the labels close up a little to stay on one line. */
+.spec .split > div { padding: 8px 8px; }
+.spec .split dt { letter-spacing: 0.03em; white-space: nowrap; }
+/* An odd cell out takes the whole last row rather than leaving a blank
+   half beside it. */
+.spec > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
 /* The energy label wears the scale's own colour, so A2020 and G are told
    apart without reading them. */
@@ -673,7 +699,90 @@ tbody tr:hover { background: var(--panel-2); }
 .prox-row .badge { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-family: "Barlow Condensed", sans-serif; font-weight: 700; font-size: 13px; color: #fff; }
 .prox-row .walk { color: var(--text-dim); margin-left: auto; }
 
-.detail-desc { font-size: 13px; line-height: 1.6; color: #c2ccd8; }
+/* The commute: a row per workplace, and under it the journey drawn as a
+   bar - walks hatched, waits empty, rides in their line's colour - with the
+   stops and times folded away beneath it. */
+.commute { display: flex; flex-direction: column; gap: 6px; }
+
+/* The commute heading, with the way to work chosen at its right: three
+   icons in one pill, the chosen one filled. */
+.commute-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 8px; }
+.commute-head .eyebrow { margin: 0; }
+.mode-toggle {
+  display: inline-flex;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.mode-toggle .mode {
+  display: grid;
+  place-items: center;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-dim);
+  fill: currentColor;
+}
+.mode-toggle .mode + .mode { border-left: 1px solid var(--edge); }
+.mode-toggle .mode:hover { color: var(--text); }
+.mode-toggle .mode.on { background: var(--accent); color: #04252a; }
+/* One stretch by car or bike: the glyph and the distance side by side. */
+.journey-bar .seg.direct { display: flex; justify-content: center; gap: 6px; font-size: 13px; }
+.journey-bar .seg.direct svg { display: block; }
+.direct-note { margin: 5px 0 0; font-size: 12px; color: var(--text-dim); }
+.journey:empty { display: none; }
+.journey { margin-left: 33px; }
+.journey-bar {
+  display: flex;
+  gap: 2px;
+  height: 20px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.journey-bar .seg {
+  flex-basis: 0;
+  min-width: 6px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.journey-bar .ride {
+  min-width: 28px;
+  font-family: "Barlow Condensed", sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 3px;
+}
+.journey-bar .walk {
+  background: repeating-linear-gradient(90deg, var(--edge) 0 3px, transparent 3px 6px);
+  color: var(--text-dim);
+  fill: currentColor;
+}
+.journey-bar .walk svg { background: var(--panel); border-radius: 2px; }
+.journey-bar .wait { border-bottom: 2px dotted var(--edge); height: 11px; align-self: start; }
+
+.journey-steps { margin-top: 5px; font-size: 12px; color: var(--text-dim); }
+.journey-steps summary { cursor: pointer; font-variant-numeric: tabular-nums; }
+.journey-steps summary:hover { color: var(--text); }
+.journey-steps ol { list-style: none; margin: 8px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.journey-steps .step { display: flex; align-items: baseline; gap: 8px; color: var(--text); }
+.journey-steps .step.quiet { color: var(--text-dim); }
+.journey-steps .t { flex: 0 0 36px; font-variant-numeric: tabular-nums; color: var(--text-dim); }
+.journey-steps .line {
+  flex: none;
+  min-width: 30px;
+  text-align: center;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-family: "Barlow Condensed", sans-serif;
+  font-weight: 700;
+  font-size: 13px;
+}
+.journey-steps .what { line-height: 1.35; }
+.journey-steps .dim { display: block; color: var(--text-dim); font-size: 11px; }
+
 .detail-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .detail-link {
   display: inline-block;
@@ -787,6 +896,56 @@ tbody tr:hover { background: var(--panel-2); }
 }
 /* Starred: amber, the one warm colour among the markers. */
 .house-marker.favorite .house-pin { fill: #f5a300; }
+
+/* The journeys on the map: a chip per leg saying what it is, centred on the
+   leg, and the house they start from in a ring of its own. */
+.route-chip-anchor { background: none; border: 0; }
+.route-chip {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px 1px 4px;
+  border-radius: 10px;
+  border: 1.5px solid #fff;
+  background: #2b3542;
+  color: #fff;
+  fill: currentColor;
+  font-family: "Barlow Condensed", sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 16px;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+.route-chip svg { display: block; }
+/* While a house's journeys are up, every other home steps back. On what is
+   inside each marker, not the marker: the cluster plugin writes an inline
+   opacity onto the markers themselves as it animates them. */
+body.commuting .house-marker .house-pin,
+body.commuting .cluster-disc { opacity: 0.3; }
+
+.route-home {
+  display: grid;
+  place-items: center;
+  background: #fff;
+  border: 2.5px solid #2b3542;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+.route-home .house-pin { fill: var(--accent); stroke: none; filter: none; }
+
+/* Work: the one red pin on the map, outlined in white like the houses. */
+.work-marker { background: none; border: 0; }
+.work-pin {
+  display: block;
+  fill: #d62839;
+  stroke: #fff;
+  stroke-width: 1.5;
+  paint-order: stroke;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
+}
 
 .station-dot {
   background: #fff;

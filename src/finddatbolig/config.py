@@ -79,3 +79,29 @@ VIEW_BBOX = (55.45, 11.95, 56.06, 12.70)
 # keep this extent, the view's original, and only the pictures drawn from
 # them follow VIEW_BBOX. It has to contain VIEW_BBOX.
 GRID_BBOX = (55.45, 11.95, 56.06, 12.75)
+
+# Where the commute times in the house panel are measured to, drawn on the map
+# as red pins. Coordinates are the address points Nominatim gives for each, so
+# nothing is geocoded at build time. Each one fills the two columns named
+# beside it, the minutes and the journey drawn in the panel; the schema has
+# two of each, so there can be two.
+WORKPLACES = [
+    {"column": "commute_1_min", "journey": "commute_1_journey",
+     "name": "Lautrupbjerg 7",
+     "address": "Lautrupbjerg 7, 2750 Ballerup",
+     "lat": 55.738723, "lon": 12.387155},
+    {"column": "commute_2_min", "journey": "commute_2_journey",
+     "name": "Lyngby Hovedgade 102",
+     "address": "Lyngby Hovedgade 102, 2800 Kongens Lyngby",
+     "lat": 55.764757, "lon": 12.508892},
+]
+
+# The commute is the quickest journey that has you at work in the hour up to
+# this time, on a weekday - what a travel planner would offer. A placeholder
+# until a time is settled on: change either and run `fdb commute` again.
+ARRIVE_BY = "08:30"
+ARRIVE_WINDOW_MIN = 60
+
+# Built by `fdb commute` from the GTFS feed and committed, like the noise and
+# flood grids, so the daily build only has to read it.
+COMMUTE_PATH = ASSETS_DIR / "commute.json"

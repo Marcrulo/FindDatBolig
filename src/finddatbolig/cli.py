@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import sys
 from pathlib import Path
 
-from . import build, distances, flood, geo, ingest, noise
+from . import build, commute, distances, flood, geo, ingest, noise
 from .config import DATA_DIR, MUNICIPALITIES
 from .db import connect
 
@@ -70,6 +71,24 @@ def cmd_flood(args) -> int:
     return 0
 
 
+def cmd_commute(args) -> int:
+    print("Scanning the morning timetable for every workplace "
+          "(reads the 56 MB GTFS feed; about a minute)...")
+    try:
+        counts = commute.run(args.date, refresh=args.refresh)
+    except ValueError as err:
+        print(f"fdb commute: {err}", file=sys.stderr)
+        return 1
+    print(f"  {counts['connections']:,} connections on {counts['date']}, "
+          f"quickest arriving in the {commute.ARRIVE_WINDOW_MIN} min "
+          f"up to {commute.ARRIVE_BY}")
+    for w, reached in zip(commute.WORKPLACES, counts["reached"]):
+        print(f"    {w['name']:<24} reachable from {reached:,} stops")
+    print(f"  {counts['stops']:,} stops, {counts['shapes']:,} route shapes -> {commute.COMMUTE_PATH}")
+    print("Run `fdb distances` to put the times on the listings.")
+    return 0
+
+
 def cmd_distances(args) -> int:
     conn = connect()
     print(f"{distances.update_all(conn)} listings updated")
@@ -99,9 +118,15 @@ def cmd_serve(args) -> int:
               file=sys.stderr)
         return 1
 
-    handler = functools.partial(
-        http.server.SimpleHTTPRequestHandler, directory=str(args.directory)
-    )
+    class NoCache(http.server.SimpleHTTPRequestHandler):
+        # Without this the browser decides for itself how long a file stays
+        # fresh, and after a rebuild goes on showing the old journeys, data
+        # and script - the preview disagreeing with the files it serves.
+        def end_headers(self):
+            self.send_header("Cache-Control", "no-store")
+            super().end_headers()
+
+    handler = functools.partial(NoCache, directory=str(args.directory))
     server = http.server.ThreadingHTTPServer((args.host, args.port), handler)
     print(f"http://{args.host}:{args.port}")
     try:
@@ -188,6 +213,25 @@ def main(argv: list[str] | None = None) -> int:
         help="discard the cached tiles and download them again",
     )
     p.set_defaults(func=cmd_flood)
+
+    p = sub.add_parser(
+        "commute",
+        help="rebuild the public transport times to the workplaces "
+             "from the GTFS feed",
+    )
+    p.add_argument(
+        "--date",
+        type=dt.date.fromisoformat,
+        default=None,
+        help="the weekday to read the timetable for, YYYY-MM-DD; defaults to "
+             "the next Tuesday the feed covers",
+    )
+    p.add_argument(
+        "--refresh",
+        action="store_true",
+        help="download the GTFS feed again rather than using the cached one",
+    )
+    p.set_defaults(func=cmd_commute)
 
     p = sub.add_parser("distances", help="recompute transit proximity only")
     p.set_defaults(func=cmd_distances)

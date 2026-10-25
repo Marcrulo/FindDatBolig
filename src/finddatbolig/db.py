@@ -87,6 +87,15 @@ CREATE TABLE IF NOT EXISTS listings (
     -- NULL means the grid was never built here
     rain_mm             INTEGER,
     sea_m               REAL,
+    -- derived commute, filled in by distances.py from the table `fdb commute`
+    -- builds: door-to-door minutes by public transport to the workplaces in
+    -- config.WORKPLACES, arriving by ARRIVE_BY, and the journey itself as JSON
+    -- (see commute.CommuteTable.journey). NULL means no way there in the
+    -- window, or no table built for that address
+    commute_1_min       INTEGER,
+    commute_2_min       INTEGER,
+    commute_1_journey   TEXT,
+    commute_2_journey   TEXT,
     -- bookkeeping
     first_seen_at       TEXT,
     last_seen_at        TEXT,
@@ -121,7 +130,7 @@ def _add_missing_columns(conn: sqlite3.Connection) -> None:
     for line in TABLE.splitlines():
         # Only the column definitions: an indented name and a type, which is
         # neither the CREATE line, nor a comment, nor the closing bracket.
-        match = re.match(r"\s+([a-z_]+)\s+(TEXT|INTEGER|REAL)\b", line)
+        match = re.match(r"\s+([a-z0-9_]+)\s+(TEXT|INTEGER|REAL)\b", line)
         if match and match[1] not in have:
             conn.execute(
                 f"ALTER TABLE listings ADD COLUMN {match[1]} {match[2]}"

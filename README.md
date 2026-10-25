@@ -34,6 +34,22 @@ is rate-limiting you; everything else will have built anyway, and
 
 `uv run fdb status` says what is currently in the database.
 
+## Two views
+
+The button beside the title switches between Marcus's view and Dennis's. Each
+one hides what its person does not look at. Marcus's has no extreme-rain or
+sea-rise filters or map washes, no garage/carport, rooms or built-and-listed
+filters, and no "Nearest
+transit" in the house panel, since the commute answers that question for
+him; the distance-to-public-transport filter stays. Dennis's has
+no commute: no times in the house panel, no routes, and no red pins. A
+filter that is set but hidden stops filtering, so nothing narrows the list
+out of sight, but it keeps its value and counts again on switching back.
+The site opens in Dennis's view; Marcus's adds `?view=marcus` to the
+address, so a bookmark or a shared link opens in the view it was made in,
+and a plain link to the site stays plain. Starred homes are
+one list, shared by both views.
+
 ## What you can filter on
 
 Price, living area, rooms, year built, energy label, days on market, price
@@ -44,6 +60,10 @@ home inside a circle is never shown), and free text over address and headline.
 
 A listing with no picture is left out of the build altogether: Boligsiden
 drops the pictures of a home it has taken down, so it is no longer for sale.
+So is one the latest scrape of its municipality did not return. The cron
+starts from an empty database and never sees those, but a local database
+keeps every home it has ever scraped, and without this a long-lived checkout
+shows thousands of sold homes.
 
 The list is deliberately shorter than the data is. A filter earns its place by
 being one somebody narrows on, not by being a column that exists: price per m²,
@@ -129,6 +149,59 @@ committed, like `fdb noise`. Dataforsyningen needs a free personal token: put
 it in `DATAFORSYNINGEN_TOKEN` or in `data/dataforsyningen.token`, which git
 ignores. Tiles are cached under `data/flood-cache/`; a first run of both is a
 few thousand requests.
+
+## Commute
+
+Two red pins mark the workplaces in `WORKPLACES` in `config.py`, and every
+home's panel says how long public transport takes to each: door to door, on
+the quickest journey that has you at work in the hour up to `ARRIVE_BY`
+(`ARRIVE_WINDOW_MIN`) on a weekday morning, with fewer changes winning
+between journeys that take as long - what a travel planner would offer you.
+Under each time the journey is drawn the way a travel
+app draws one - a bar of walks, waits and rides in their line colours, and
+the stops and times folded beneath it.
+
+While a house is open, both journeys are also on the map, framed beside the
+panel. Rides are drawn in their line's colour along the road or track they
+run on, from the feed's route shapes, with a dot at every stop they call at
+and a ring where you get on and off, each named on hover; buses are a size
+thinner than rail. Walks are dotted, and a chip on each leg says what it is -
+a walker and the minutes, or the mode's glyph and the line. The other homes
+fade back until the panel is closed. Each home's journeys are a file of
+their own, `data/journeys/<case_id>.json`, a few kilobytes fetched when its
+panel opens.
+
+Where a bus or train reaches work in time from more than one stop, the
+journey gets off at whichever reaches the door first - not, say, riding the
+40E on to Borupvang to catch the next one back. A bus the feed splits into
+two trips at a stop (the same vehicle running on under the same number) is
+shown as the one ride it is.
+
+The walk at either end is straight-line distance times 1.3, at 80 m a
+minute, so treat it as an estimate within a few minutes of what Rejseplanen
+would say. On the map, walks follow the streets: the browser asks FOSSGIS's
+free OpenStreetMap router for each walk of the house on screen. That changes
+the line drawn, not the times.
+
+A toggle at the right of the Commute heading switches between public
+transport, car and cycling, and the browser remembers the choice. Car and
+bike times and routes come from the same router, asked for when a house is
+opened in that mode, so they need no build step. The router knows nothing of
+traffic: a car time is the empty-road time, and the panel says so.
+
+It comes from the same Rejseplanen GTFS feed as the transit layers, with no
+API and no key. `uv run fdb commute` scans one Tuesday morning of the
+timetable backwards from each workplace. One scan gives every stop in the
+area the latest it can be left and still be at work by a deadline; leaving
+latest is not arriving fastest - the last bus can be a slow one, or one that
+waits an hour for its connection - so it is run for a deadline every two
+minutes across the window, and each stop keeps the quickest journey any of
+them gives it. That table, journeys and route shapes included, is committed
+as `assets/commute.json` (about 30 seconds to build). The daily build adds
+the walk from each home to the best stop near it. Moving a workplace or
+changing `ARRIVE_BY` or the window means running `fdb commute` and then
+`fdb distances` again. Until you do, those homes show no time, not the old
+address's. It is also worth rerunning after the timetable changes in December.
 
 ## Working through the results
 
@@ -231,10 +304,10 @@ The map zooms two levels past the tiles: Esri's canvas stops at z16, so the
 last two are upscaled and blurry, which still beats not being able to see which
 house is which. A scale bar sits in the bottom-left corner, in metres.
 
-Bus routes work differently. Drawing all 300-odd of them at once is unreadable,
-so instead you click a spot on the map (or press "Show bus routes near this
-home" in a listing) and get just the routes passing within 500 m, listed
-nearest-first.
+Buses are not drawn as a network: 300-odd routes at once are unreadable.
+The ones that matter for a house are the ones on its commute, and those are
+drawn with it (see Commute). `assets/geo/bus.geojson` is still built by
+`fdb geo` but no longer shipped.
 
 ## Where the data comes from
 

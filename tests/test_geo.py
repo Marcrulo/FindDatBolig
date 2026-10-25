@@ -39,6 +39,13 @@ def test_simplify_keeps_a_real_corner():
     assert simplify(corner, 0.01) == corner
 
 
+def test_simplify_keeps_the_turn_of_a_route_that_doubles_back():
+    # Out along a road to its end and back part of the way: every point is on
+    # one line, but the end of the road is where the route turns.
+    out_and_back = [(0, 0), (1, 0), (2, 0), (3, 0), (2, 0), (1.5, 0)]
+    assert (3, 0) in simplify(out_and_back, 0.01)
+
+
 def test_simplify_leaves_short_lines_alone():
     assert simplify([(0, 0), (5, 5)], 100) == [(0, 0), (5, 5)]
 

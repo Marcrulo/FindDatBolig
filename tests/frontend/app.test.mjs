@@ -4,9 +4,21 @@ import { loadApp, dom } from "./harness.mjs";
 const app = loadApp(["range", "walk", "metres", "kr", "num", "digitsOnly", "grouped",
                      "proximityRows", "energyLabel", "googleMapsUrl", "energyStep",
                      "FILTER_LABELS", "esc", "chosen", "measureAreaDistances",
-                     "pinIcon", "state", "paintFavoriteMarkers"]);
+                     "pinIcon", "state", "paintFavoriteMarkers", "spaceAndRooms"]);
 
 const tests = {
+  "living space and rooms read as one figure, with a dash for a missing half"() {
+    assert.strictEqual(app.spaceAndRooms({ housing_area: 92, rooms: 3 }), "92 m² · 3 rooms");
+    assert.strictEqual(app.spaceAndRooms({ housing_area: 31, rooms: 1 }), "31 m² · 1 room");
+    assert.strictEqual(app.spaceAndRooms({ housing_area: null, rooms: null }), "— m² · — rooms");
+  },
+
+  "living space and rooms read as one figure, with a dash for a missing half"() {
+    assert.strictEqual(app.spaceAndRooms({ housing_area: 92, rooms: 3 }), "92 m² · 3 rooms");
+    assert.strictEqual(app.spaceAndRooms({ housing_area: 31, rooms: 1 }), "31 m² · 1 room");
+    assert.strictEqual(app.spaceAndRooms({ housing_area: null, rooms: null }), "— m² · — rooms");
+  },
+
   "a range reads differently with one end missing"() {
     assert.strictEqual(app.range(1, 2), "1 – 2");
     assert.strictEqual(app.range(1, null), "from 1");

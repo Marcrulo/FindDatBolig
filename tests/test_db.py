@@ -30,6 +30,8 @@ def test_a_column_added_since_appears_in_an_older_database(tmp_path):
     assert "noise_db" in columns
     assert "dist_motorway_m" in columns
     assert {"rain_mm", "sea_m"} <= columns
+    # A digit in the name once kept a column out of every older database.
+    assert {"commute_1_min", "commute_2_min"} <= columns
     # Migrating is adding columns, not starting again.
     assert conn.execute("SELECT COUNT(*) FROM listings").fetchone()[0] == 1
     conn.close()

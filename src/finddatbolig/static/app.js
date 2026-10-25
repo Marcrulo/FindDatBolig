@@ -1,4 +1,4 @@
-/* FindDatBolig - map, filters and the proximal-bus lookup. */
+/* FindDatBolig - map, filters and the commute from each home. */
 
 /* Half of these numbers arrive from the database as numbers and half from the
    URL as strings, and a string does not know how to group itself -
@@ -24,8 +24,6 @@ const noiseLabel = db => db == null ? "—" : noiseBand(db) + " dB";
 const floodShort = unit => v => v == null ? "—" : v === 0 ? "dry" : v + " " + unit;
 const rainShort = floodShort("mm");
 const seaShort = floodShort("m");
-const rainLabel = v => v == null ? "—" : v === 0 ? "Dry up to 150 mm" : `Water from ${v} mm`;
-const seaLabel = v => v == null ? "—" : v === 0 ? "Dry up to 6 m" : `Water from ${v} m`;
 // 80 metres a minute is the usual planning figure for walking.
 const walk = m => m == null ? "" : Math.max(1, Math.round(m / 80)) + " min walk";
 
@@ -97,8 +95,6 @@ async function fetchJson(url) {
   }
 }
 
-// Movia's own yellow, the colour the buses actually are.
-const BUS_YELLOW = "#f5c400";
 // The S-tog roundel is red, whatever colour an individual line happens to be.
 const S_TRAIN_RED = "#e22226";
 
@@ -109,11 +105,13 @@ const state = {
   listings: [],
   markers: null,      // case_id -> L.Marker, for selecting from the table
   selected: null,     // the listing whose detail panel is open
-  busLayer: null,
-  busRoutes: null,
   keywords: false,    // has the sales text been fetched and attached?
   loadFailed: false,  // a data file did not arrive; do not blame the database
   favorites: null,    // starred homes; null on a device that is not whitelisted
+  commute: null,      // meta.commute: the workplaces and when the times are for
+  build: "",          // meta.build: which build the data files belong to
+  commuteMode: "transit",   // how the commute is shown: transit, car or bike
+  view: "dennis",     // whose view: see VIEWS
 };
 
 /* Esri's canvas has no tiles past z16, but a street at z16 is still a street
@@ -137,7 +135,7 @@ map.getPane("wash").style.zIndex = 350;
 // screen. Esri's grey canvas needs no API key; CARTO's tiles now do.
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas";
 L.tileLayer(`${ESRI}/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
-  attribution: "Esri, HERE, Garmin &copy; OpenStreetMap | transit: Rejseplanen | listings: Boligsiden | noise: Milj\u00f8styrelsen | flood: SDFI",
+  attribution: "Esri, HERE, Garmin &copy; OpenStreetMap | transit: Rejseplanen | listings: Boligsiden | noise: Milj\u00f8styrelsen | flood: SDFI | routes: FOSSGIS",
   maxZoom: MAX_ZOOM,
   maxNativeZoom: MAX_TILE_ZOOM,
 }).addTo(map);
@@ -148,9 +146,12 @@ L.tileLayer(`${ESRI}/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, {
   pane: "shadowPane",
 }).addTo(map);
 
+// From this zoom in every home is a pin of its own.
+const UNCLUSTERED_ZOOM = 15;
+
 const houses = L.markerClusterGroup({
   maxClusterRadius: 45,
-  disableClusteringAtZoom: 15,
+  disableClusteringAtZoom: UNCLUSTERED_ZOOM,
   chunkedLoading: true,
   // The hull drawn around a cluster on hover obscures the streets underneath.
   showCoverageOnHover: false,
@@ -507,7 +508,7 @@ function params() {
 
 /* queryListings takes sort and desc as separate parameters. */
 function apiParams() {
-  const p = params();
+  const p = forView(params());
   const [sort, dir] = (p.get("order") || "price").split(":");
   p.delete("order");
   p.set("sort", sort);
@@ -517,7 +518,7 @@ function apiParams() {
 
 /* The sales text of 8,000 homes gzips to more than every other file the site
    serves put together, so it is not in listings.json and is not fetched until
-   somebody actually types a keyword - the same bargain the bus routes make.
+   somebody actually types a keyword - the same bargain the journeys make.
 
    What arrives is attached to the listings themselves, which keeps
    matchesFilters a plain synchronous function of a listing and a query
@@ -674,7 +675,7 @@ function refresh() {
 }
 
 async function load() {
-  history.replaceState(null, "", "?" + params());
+  history.replaceState(null, "", "?" + urlParams());
   renderKeywordTags();
   renderKeywordPending();
 
@@ -794,7 +795,7 @@ function range(a, b, fmt = String) {
 }
 
 function activeFilters() {
-  const p = params();
+  const p = forView(params());
   return FILTER_LABELS
     .map(f => {
       const values = f.keys.flatMap(k => p.getAll(k));
@@ -876,16 +877,26 @@ function drawHouses() {
   houses.addLayers(markers);
 }
 
-/* Put the map on one specific house: open its cluster and show its popup, so
-   the reader can see which of forty pins the panel is talking about. */
+/* Put the map on one specific house, close enough that it is a pin of its
+   own rather than part of a cluster, and show its popup, so the reader can
+   see which of forty pins the panel is talking about.
+
+   Not the cluster plugin's zoomToShowLayer: it leaves a handler on the map
+   that only removes itself once the marker appears, and a marker replaced
+   by a redraw meanwhile never does - so the handler throws on every map
+   move from then on. */
 function focusListing(listing) {
+  map.setView([listing.lat, listing.lon], Math.max(map.getZoom(), UNCLUSTERED_ZOOM));
   const marker = state.markers && state.markers.get(listing.case_id);
-  if (marker && houses.hasLayer(marker)) {
-    // Expands whatever cluster is hiding the marker, then opens its popup.
-    houses.zoomToShowLayer(marker, () => marker.openPopup());
-  } else {
-    map.setView([listing.lat, listing.lon], Math.max(map.getZoom(), 15));
-  }
+  if (!marker) return;
+  const open = () => {
+    // Still this house's marker, and drawn: a redraw may have replaced it.
+    if (state.markers.get(listing.case_id) === marker && map.hasLayer(marker)) {
+      marker.openPopup();
+    }
+  };
+  if (map.hasLayer(marker)) open();
+  else map.once("moveend", open);
 }
 
 function popupHtml(l) {
@@ -895,6 +906,110 @@ function popupHtml(l) {
     <div class="a">${esc(l.address || "")}, ${esc(l.zip_code || "")} ${esc(l.city || "")}</div>
     <div class="a">${num(l.housing_area)} m² &middot; ${num(l.rooms)} rooms &middot; ${num(l.price_per_area)} kr/m²</div>
   </div>`;
+}
+
+/* ---------- workplaces on the map ---------- */
+
+/* The places the commute times are measured to. A classic map pin, in red,
+   so it reads as "a place" rather than as one more home or station - and it
+   stays out of the clusters, since there are only ever two of them. */
+const WORK_RED = "#d62839";
+const WORK_SVG =
+  `<svg class="work-pin" viewBox="0 0 24 32" width="24" height="32" aria-hidden="true">` +
+  `<path d="M12 1C6 1 1.5 5.4 1.5 11.2 1.5 19 12 31 12 31s10.5-12 10.5-19.8C22.5 5.4 18 1 12 1z"/>` +
+  `<circle cx="12" cy="11" r="4" fill="#fff"/></svg>`;
+
+const workLayer = L.layerGroup();
+
+function drawWorkplaces(commute) {
+  workLayer.clearLayers();
+  for (const w of (commute && commute.workplaces) || []) {
+    L.marker([w.lat, w.lon], {
+      icon: L.divIcon({
+        className: "work-marker",
+        html: WORK_SVG,
+        iconSize: [24, 32],
+        iconAnchor: [12, 31],
+      }),
+      zIndexOffset: 2000,
+      keyboard: false,
+    }).bindTooltip(`Work: ${esc(w.address)}`, { direction: "top", offset: [0, -28] })
+      .addTo(workLayer);
+  }
+}
+
+/* ---------- the two views ---------- */
+
+/* Two people look at this map for different things. Marcus commutes and
+   does not care about water or parking; Dennis does not commute. A view
+   hides what its person does not look at - the filter keys, the map washes,
+   the commute - and a hidden filter stops filtering: a list narrowed by a
+   control nobody can see is a list nobody can explain. Its value is kept,
+   though, and counts again on switching back. */
+const VIEWS = {
+  marcus: { label: "Marcus", hides: ["rain_min", "sea_min", "parking",
+                                     "rooms_min", "rooms_max", "year_min",
+                                     "dom_min", "dom_max"],
+            washes: ["rain", "sea"], commute: true },
+  dennis: { label: "Dennis", hides: [], washes: [], commute: false },
+};
+/* Dennis's view is the page as it comes; Marcus's is the page with
+   ?view=marcus on it. The view lives in the address and nowhere else, so a
+   bookmark or a shared link opens the view it was made in, and a plain link
+   to the site stays plain. */
+const DEFAULT_VIEW = "dennis";
+const currentView = () => VIEWS[state.view] || VIEWS[DEFAULT_VIEW];
+
+function viewFromUrl(search = location.search) {
+  const v = new URLSearchParams(search).get("view");
+  return VIEWS[v] ? v : DEFAULT_VIEW;
+}
+
+// The address as it should read: the filters, and the view unless it is
+// the default.
+function urlParams() {
+  const p = params();
+  if (state.view !== DEFAULT_VIEW) p.set("view", state.view);
+  return p;
+}
+
+// The query as the current view asks it: without the filters it hides.
+function forView(p) {
+  for (const key of currentView().hides) p.delete(key);
+  return p;
+}
+
+const PERSON_SVG =
+  `<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">` +
+  `<circle cx="8" cy="4.6" r="3"/><path d="M2 15c0-3.4 2.7-5.6 6-5.6s6 2.2 6 5.6z"/></svg>`;
+
+/* Put the page in the current view: what shows, what counts, what is drawn. */
+function applyView() {
+  const view = currentView();
+  for (const id of Object.keys(VIEWS)) {
+    document.body.classList.toggle(`view-${id}`, id === state.view);
+  }
+  const other = Object.keys(VIEWS).find(id => id !== state.view);
+  const button = document.getElementById("view-switch");
+  button.innerHTML = `${PERSON_SVG}${esc(view.label)}`;
+  button.title = `${view.label}'s view - switch to ${VIEWS[other].label}'s`;
+  button.setAttribute("aria-label", button.title);
+
+  // A wash this view hides goes off the map with its radio button.
+  if (WASHES.some(([n]) => view.washes.includes(n) && document.getElementById(`layer-${n}`).checked)) {
+    showWash(null);
+  }
+  if (view.commute) workLayer.addTo(map); else map.removeLayer(workLayer);
+  // An open house is redrawn with or without its commute.
+  if (state.selected && !detail.hidden) showDetail(state.selected.case_id);
+}
+
+function setView(id) {
+  if (!VIEWS[id] || id === state.view) return;
+  state.view = id;
+  applyView();
+  // Rewrites the address, with or without ?view=, along with the list.
+  refresh();
 }
 
 /* ---------- systems on the map ---------- */
@@ -1062,8 +1177,11 @@ async function loadStations() {
 
 /* ---------- designated housing areas ---------- */
 
-/* Straight-line metres, in the same local flat projection as the bus
-   distances - accurate to well under a metre at these ranges. */
+/* Straight-line metres, in a local flat projection - accurate to well under
+   a metre at these ranges. A degree of longitude is only about 56% of a
+   degree of latitude at Copenhagen's 55.7N, which is what the cosine is for. */
+const M_PER_DEG_LAT = 111320.0;
+
 function distanceM(lat, lon, lat2, lon2) {
   const mx = M_PER_DEG_LAT * Math.cos(lat * Math.PI / 180);
   return Math.hypot((lon2 - lon) * mx, (lat2 - lat) * M_PER_DEG_LAT);
@@ -1121,112 +1239,236 @@ async function loadHousingAreas() {
   }).addTo(areaLayer);
 }
 
-/* ---------- proximal bus routes ---------- */
+/* ---------- the commute on the map ---------- */
 
-function clearBuses() {
-  if (state.busLayer) map.removeLayer(state.busLayer);
-  state.busLayer = null;
-  const box = document.getElementById("bus-result");
-  box.hidden = true;
-  box.innerHTML = "";
+/* While a house is open, both of its journeys are on the map: walks dotted,
+   rides in their line's colour on a white casing so a yellow bus still reads
+   against the pale map, buses a size thinner than rail, and a chip on each
+   leg saying what it is.
+
+   Framing two workplaces takes a zoom at which every other home is a
+   cluster, and a hundred teal discs over a route is a route nobody can
+   read. So the journeys get a pane above the markers, and while they are up
+   the other homes fade back (body.commuting in the stylesheet). */
+map.createPane("route");
+map.getPane("route").style.zIndex = 640;   // over markers (600), under tooltips (650)
+const routeLayer = L.layerGroup().addTo(map);
+const ON_ROUTE = { pane: "route" };
+
+const BUS_GLYPH = '<path d="M5 2.5h10a2 2 0 0 1 2 2V15a1 1 0 0 1-1 1h-.6v1.4a1.1 1.1 0 0 1-2.2 0V16H6.8v1.4a1.1 1.1 0 0 1-2.2 0V16H4a1 1 0 0 1-1-1V4.5a2 2 0 0 1 2-2M5 5v5h10V5zm1.2 7.2a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4m7.6 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4"/>';
+const FERRY_GLYPH = '<path d="M3 12.2h14l-2.4 4.3H5.4zM6.3 7.2h7.4v4H6.3zM9.1 3.5h1.8v3.7H9.1z"/>';
+
+function modeGlyph(mode) {
+  const path = {
+    s_train: SYSTEM_ICONS.train, train: SYSTEM_ICONS.train,
+    metro: SYSTEM_ICONS.metro, letbane: SYSTEM_ICONS.tram,
+    bus: BUS_GLYPH, ferry: FERRY_GLYPH,
+  }[mode] || BUS_GLYPH;
+  return `<svg viewBox="0 0 20 20" width="12" height="12" aria-hidden="true">${path}</svg>`;
 }
 
-/* Bus routes are shown for the selected house only. Drawing all 222 at once
-   is unreadable, and a bare click on the map answers a question nobody asked. */
-// Fixed: 500 m is about a six-minute walk, which is the question being asked.
-const BUS_RADIUS_M = 500;
-
-const M_PER_DEG_LAT = 111320.0;
-
-/* Distance from a point to a line segment, in metres. Works in a local flat
-   projection around the point, accurate to well under a metre over the few
-   kilometres this ever measures. A degree of longitude is only about 56% of a
-   degree of latitude at Copenhagen's 55.7N, which is what the cosine is for. */
-function pointSegmentDistanceM(lat, lon, alat, alon, blat, blon) {
-  const mx = M_PER_DEG_LAT * Math.cos(lat * Math.PI / 180);
-  const ax = (alon - lon) * mx, ay = (alat - lat) * M_PER_DEG_LAT;
-  const bx = (blon - lon) * mx, by = (blat - lat) * M_PER_DEG_LAT;
-
-  const dx = bx - ax, dy = by - ay;
-  if (dx === 0 && dy === 0) return Math.hypot(ax, ay);
-  // Project the point onto the segment, clamped to its ends.
-  const t = Math.max(0, Math.min(1,
-    ((0 - ax) * dx + (0 - ay) * dy) / (dx * dx + dy * dy)));
-  return Math.hypot(ax + t * dx, ay + t * dy);
+/* Halfway along a leg by its points, which is where its chip goes. */
+function midPoint(path) {
+  const n = path.length;
+  if (n % 2) return path[(n - 1) / 2];
+  const [a, b] = [path[n / 2 - 1], path[n / 2]];
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 }
 
-function routeSegments(feature) {
-  const geom = feature.geometry || {};
-  const lines = geom.type === "LineString"
-    ? [geom.coordinates]
-    : (geom.coordinates || []);
-  const segments = [];
-  for (const line of lines) {
-    for (let i = 0; i + 1 < line.length; i++) {
-      segments.push([line[i][1], line[i][0], line[i + 1][1], line[i + 1][0]]);
+function chip(point, html, style = "") {
+  return L.marker(point, {
+    icon: L.divIcon({
+      className: "route-chip-anchor",
+      html: `<span class="route-chip" style="${style}">${html}</span>`,
+      iconSize: [0, 0],
+    }),
+    interactive: false,
+    keyboard: false,
+    ...ON_ROUTE,
+  });
+}
+
+// A walk shorter than this gets its dots but no chip: a minute across a
+// station forecourt does not need a label.
+const WALK_CHIP_S = 180;
+
+/* Routes along real streets, from FOSSGIS's free routers on OpenStreetMap
+   (no key needed): on foot for the walks of a journey, whose ends are known
+   but not which way the streets go, so a straight line from a house to its
+   stop cuts through gardens and across fields; by car and by bike for the
+   other two ways to work. The browser asks only for the house being looked
+   at - a handful of requests each time - and each route once. */
+const ROUTER = "https://routing.openstreetmap.de/routed-";
+const ROUTE_TIMEOUT_MS = 6000;
+const routeFetches = new Map();
+
+/* The route from a to b by `profile` ("foot", "car" or "bike"): its points
+   as [lat, lon], starting and ending at a and b themselves - the router
+   begins at the nearest street, and the line should still touch the house
+   and the stop - with its length in metres and time in seconds. null if the
+   router cannot say. */
+function routeVia(profile, a, b) {
+  const key = `${profile}:${a[0]},${a[1]};${b[0]},${b[1]}`;
+  if (!routeFetches.has(key)) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ROUTE_TIMEOUT_MS);
+    const url = `${ROUTER}${profile}/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}`
+      + "?overview=full&geometries=geojson";
+    routeFetches.set(key, fetch(url, { signal: controller.signal })
+      .then(r => (r.ok ? r.json() : null))
+      .then(body => {
+        const route = body && body.code === "Ok" && body.routes && body.routes[0];
+        const coords = route && route.geometry && route.geometry.coordinates;
+        if (!coords || coords.length < 2) return null;
+        return {
+          path: [a, ...coords.map(([lon, lat]) => [lat, lon]), b],
+          distance: route.distance,
+          duration: route.duration,
+        };
+      })
+      .catch(() => null)
+      .then(route => {
+        clearTimeout(timer);
+        if (!route) routeFetches.delete(key);   // a later look may get through
+        return route;
+      }));
+  }
+  return routeFetches.get(key);
+}
+
+/* A walk of a journey along the streets. The times stay the journey's own:
+   this only changes the line drawn. */
+function walkRoute(a, b) {
+  return routeVia("foot", a, b).then(r => r && r.path);
+}
+
+function clearRoutes() {
+  routeLayer.clearLayers();
+  document.body.classList.remove("commuting");
+}
+
+function drawRoutes(l, trips) {
+  clearRoutes();
+  if (!(trips || []).some(Boolean)) return;
+  document.body.classList.add("commuting");
+  for (const j of trips || []) {
+    if (!j) continue;
+    for (const leg of j.legs) {
+      if (leg[0] === "walk") {
+        const [, seconds, path] = leg;
+        const line = L.polyline(path, {
+          color: "#2b3542", weight: 4, dashArray: "0.5 8", lineCap: "round",
+          interactive: false, ...ON_ROUTE,
+        }).addTo(routeLayer);
+        const label = seconds >= WALK_CHIP_S
+          ? chip(midPoint(path), `${WALKER_SVG}${duration(seconds)}`).addTo(routeLayer)
+          : null;
+        // Straight until the streets arrive; nothing if the house was
+        // closed, or another opened, in the meantime.
+        walkRoute(path[0], path[path.length - 1]).then(streets => {
+          if (!streets || !routeLayer.hasLayer(line)) return;
+          line.setLatLngs(streets);
+          if (label) label.setLatLng(midPoint(streets));
+        });
+        continue;
+      }
+      const [, line, mode, colour, from, to, dep, arr, stops, route] = leg;
+      // Along the road or track it runs on; stop to stop only where the
+      // feed's shape for it could not be matched to its stops.
+      const path = route || stops.map(st => [st[0], st[1]]);
+      const bus = mode === "bus";
+      L.polyline(path, {
+        color: "#fff", weight: bus ? 7 : 9, opacity: 0.95, interactive: false, ...ON_ROUTE,
+      }).addTo(routeLayer);
+      L.polyline(path, {
+        color: colour, weight: bus ? 4 : 6, dashArray: mode === "ferry" ? "8 7" : null,
+        ...ON_ROUTE,
+      }).bindTooltip(
+        `${esc(MODE_NAMES[mode] || "")} ${esc(line)}: ${esc(from)} ${clockTime(dep)} → ${esc(to)} ${clockTime(arr)}`,
+        { sticky: true },
+      ).addTo(routeLayer);
+      /* Every stop it calls at: a dot for the ones ridden through, a ring
+         for where you get on and off - each named on hover, so the map says
+         which stop to walk to and which to get off at. */
+      stops.forEach((st, i) => {
+        const end = i === 0 || i === stops.length - 1;
+        L.circleMarker([st[0], st[1]], {
+          radius: end ? 5 : 2.5, color: end ? colour : "#fff",
+          weight: end ? 2.5 : 1, fillColor: end ? "#fff" : colour, fillOpacity: 1,
+          ...ON_ROUTE,
+        }).bindTooltip(esc(st[2]), { direction: "top" }).addTo(routeLayer);
+      });
+      chip(midPoint(path), `${modeGlyph(mode)}${esc(line)}`,
+           `background:${esc(colour)};color:${inkOn(colour)};fill:currentColor`).addTo(routeLayer);
     }
   }
-  return segments;
+  drawRouteHome(l);
 }
 
-/* Every route with a stretch within `radiusM` of a point, nearest first and
-   carrying the measured distance, so the map can label "5A - 120 m away". */
-function routesNear(routes, lat, lon, radiusM) {
-  // Cheap bounding-box reject before doing the real distance maths.
-  const deg = radiusM / M_PER_DEG_LAT * 1.5;
-  const hits = [];
-
-  for (const feature of (routes.features || [])) {
-    let best = null;
-    for (const [alat, alon, blat, blon] of routeSegments(feature)) {
-      if (Math.min(alat, blat) - deg > lat || Math.max(alat, blat) + deg < lat
-          || Math.min(alon, blon) - deg * 1.8 > lon
-          || Math.max(alon, blon) + deg * 1.8 < lon) continue;
-      const d = pointSegmentDistanceM(lat, lon, alat, alon, blat, blon);
-      if (best === null || d < best) best = d;
-    }
-    if (best !== null && best <= radiusM) {
-      // A copy: the collection is fetched once and reused for every home
-      // clicked after this one, so the distance must not stick to it.
-      hits.push([best, {
-        ...feature,
-        properties: { ...feature.properties, distance_m: Math.round(best) },
-      }]);
-    }
-  }
-
-  hits.sort((x, y) => x[0] - y[0]);
-  return { type: "FeatureCollection", features: hits.map(h => h[1]) };
+// Where the journeys start, on top of the line leaving it.
+function drawRouteHome(l) {
+  L.marker([l.lat, l.lon], {
+    icon: L.divIcon({ className: "route-home", html: HOUSE_SVG, iconSize: [26, 26] }),
+    interactive: false,
+    keyboard: false,
+    ...ON_ROUTE,
+  }).addTo(routeLayer);
 }
 
-async function showBusesNear(lat, lon) {
-  const radius = BUS_RADIUS_M;
-  const box = document.getElementById("bus-result");
-  box.hidden = false;
-  box.innerHTML = `<div class="bus-row">Looking…</div>`;
-
-  // 112 KB gzipped, fetched on the first bus question and kept for the rest.
-  if (!state.busRoutes) state.busRoutes = await fetchJson("data/geo/bus.geojson");
-  if (!state.busRoutes) {
-    box.innerHTML = `<div class="bus-row">Could not load routes.</div>`;
-    return;
+/* By car or by bike there is one leg, door to door: the road taken, in the
+   mode's colour on the same white casing as a ride, and a chip with the
+   minutes halfway along it. */
+function drawDirectRoutes(l, results, mode) {
+  clearRoutes();
+  if (!(results || []).some(Boolean)) return;
+  document.body.classList.add("commuting");
+  for (const r of results) {
+    if (!r) continue;
+    L.polyline(r.path, {
+      color: "#fff", weight: 9, opacity: 0.95, interactive: false, ...ON_ROUTE,
+    }).addTo(routeLayer);
+    L.polyline(r.path, {
+      color: mode.colour, weight: 5, interactive: false, ...ON_ROUTE,
+    }).addTo(routeLayer);
+    chip(midPoint(r.path), `${glyph(mode.glyph, 12)}${duration(r.duration)}`,
+         `background:${mode.colour};color:#fff;fill:currentColor`).addTo(routeLayer);
   }
+  drawRouteHome(l);
+}
 
-  const geo = routesNear(state.busRoutes, lat, lon, radius);
+// How far in from the edges of the open map the journeys are kept.
+const FRAME_PAD = 50;
 
-  if (state.busLayer) map.removeLayer(state.busLayer);
-  state.busLayer = L.geoJSON(geo, {
-    style: { color: BUS_YELLOW, weight: 3.5, opacity: 0.95, lineCap: "round" },
-  }).addTo(map);
+/* The part of the map not under the house panel, which floats over its
+   right-hand side, less a margin all round: a pin a few pixels inside the
+   edge is "on screen" and still not something anyone can see. */
+function visibleBounds() {
+  const size = map.getSize();
+  const covered = detail.hidden ? 0 : detail.offsetWidth || 0;
+  return L.latLngBounds(
+    map.containerPointToLatLng([FRAME_PAD, size.y - FRAME_PAD]),
+    map.containerPointToLatLng([Math.max(size.x - covered - FRAME_PAD, FRAME_PAD + 1), FRAME_PAD]),
+  );
+}
 
-  if (!geo.features.length) {
-    box.innerHTML = `<div class="bus-row">No bus routes within ${metres(radius)}.</div>`;
-    return;
+/* Frame the house and both pins, so the journeys about to be drawn are on
+   screen. A view that already shows them, close enough to read, is left
+   alone rather than jumping on every click; one that cuts them off, or is
+   zoomed so far out that they are a scribble, is reframed. */
+function frameCommute(l, commute) {
+  const places = (commute && commute.workplaces) || [];
+  if (!places.length) return false;
+  const bounds = L.latLngBounds([[l.lat, l.lon], ...places.map(w => [w.lat, w.lon])]);
+  const covered = detail.offsetWidth || 0;
+  const fits = map.getBoundsZoom(bounds, false, L.point(covered + 2 * FRAME_PAD, 2 * FRAME_PAD));
+  if (!visibleBounds().contains(bounds) || map.getZoom() < fits - 1) {
+    map.fitBounds(bounds, {
+      paddingTopLeft: [FRAME_PAD, FRAME_PAD],
+      paddingBottomRight: [covered + FRAME_PAD, FRAME_PAD],
+      maxZoom: 15,
+    });
   }
-  box.innerHTML = geo.features.map(f =>
-    `<div class="bus-row"><span class="bus-badge">${esc(f.properties.ref)}</span>
-     <span>${metres(f.properties.distance_m)}</span></div>`
-  ).join("");
+  return true;
 }
 
 /* ---------- detail panel ---------- */
@@ -1234,7 +1476,7 @@ async function showBusesNear(lat, lon) {
 function closeDetail() {
   detail.hidden = true;
   state.selected = null;
-  clearBuses();
+  clearRoutes();
 }
 
 const detail = document.getElementById("detail");
@@ -1273,6 +1515,292 @@ function proximityRows(l) {
   </div>`).join("");
 }
 
+/* Door-to-door minutes to each workplace: the walk to a stop, the wait, the
+   rides and changes, and the walk at the far end. A missing time is said
+   differently depending on why it is missing - a table that was never built
+   is not the same as a home with no way there by the deadline.
+
+   Under each time sits the journey itself, drawn the way a travel app draws
+   one. It arrives later than the rest of the panel - see journeysFor - so
+   each row carries an empty slot that fillJourneys writes into. */
+function commuteRows(l, commute) {
+  const places = (commute && commute.workplaces) || [];
+  if (!places.length) return "";
+  return places.map((w, i) => {
+    const min = asNumber(l[w.column]);
+    const time = min != null ? `${min} min`
+      : commute.date ? `Not by ${esc(commute.arrive_by)}`
+      : "Not measured yet";
+    return `<div class="commute">
+      <div class="prox-row">
+        <span class="badge" style="background:${WORK_RED}">W</span>
+        <span>${esc(w.name)}</span>
+        <span class="walk">${time}</span>
+      </div>
+      ${min != null ? `<div class="journey" id="journey-${i}"></div>` : ""}
+    </div>`;
+  }).join("");
+}
+
+/* "08:30" and a 60-minute window as "07:30–08:30": when the journey shown
+   gets you to work. A table from before there was a window says "by". */
+function arrivalWindow(commute) {
+  if (!commute || !commute.arrive_by) return "";
+  if (!commute.window_min) return `by ${commute.arrive_by}`;
+  const [h, m] = commute.arrive_by.split(":").map(Number);
+  return `${clockTime((h * 60 + m - commute.window_min) * 60)}–${commute.arrive_by}`;
+}
+
+const CAR_GLYPH = '<path d="M5.2 4.5h9.6c.7 0 1.3.4 1.6 1.1L17.8 9h.2a1 1 0 0 1 1 1v4.5a1 1 0 0 1-1 1h-.6v1.2a1.3 1.3 0 0 1-2.6 0v-1.2H5.2v1.2a1.3 1.3 0 0 1-2.6 0v-1.2H2a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1h.2l1.4-3.4c.3-.7.9-1.1 1.6-1.1M5.4 6.3 4.3 9h11.4l-1.1-2.7zM4.5 10.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4m11 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4"/>';
+const BIKE_GLYPH = '<g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.6" cy="13.2" r="3.3"/><circle cx="15.4" cy="13.2" r="3.3"/><path d="M4.6 13.2 7.9 7.4h5.5l2 5.8M7.9 7.4l2.7 5.8H4.6M12.4 5.2h2.4"/></g>';
+
+function glyph(path, size) {
+  return `<svg viewBox="0 0 20 20" width="${size}" height="${size}" aria-hidden="true">${path}</svg>`;
+}
+
+/* Three ways to work, one shown at a time. Public transport is the
+   precomputed journey; car and bike are asked of the router for the house
+   on screen. The router knows nothing of traffic, so a car time is the
+   empty-road time, and says so. */
+const COMMUTE_MODES = [
+  { id: "transit", label: "Public transport", glyph: SYSTEM_ICONS.train },
+  { id: "car", label: "Car", glyph: CAR_GLYPH, profile: "car", colour: "#2f6fdf",
+    heading: "by car", note: "On empty roads - rush hour will be slower." },
+  { id: "bike", label: "Cycling", glyph: BIKE_GLYPH, profile: "bike", colour: "#1f9d55",
+    heading: "by bike" },
+];
+const commuteMode = id => COMMUTE_MODES.find(m => m.id === id) || COMMUTE_MODES[0];
+
+// Remembered per browser, so the next house opens the way the last was read.
+const COMMUTE_MODE_KEY = "fdb.commute.mode";
+
+function storedCommuteMode() {
+  try {
+    return commuteMode(localStorage.getItem(COMMUTE_MODE_KEY)).id;
+  } catch {
+    return "transit";
+  }
+}
+
+/* One row per workplace by car or bike: the time arrives with the router's
+   answer, so it starts as a placeholder in a slot fillDirect writes into. */
+function directRows(commute) {
+  return ((commute && commute.workplaces) || []).map((w, i) => `<div class="commute">
+      <div class="prox-row">
+        <span class="badge" style="background:${WORK_RED}">W</span>
+        <span>${esc(w.name)}</span>
+        <span class="walk" id="commute-time-${i}">…</span>
+      </div>
+      <div class="journey" id="journey-${i}"></div>
+    </div>`).join("");
+}
+
+function commuteSection(l, commute, modeId = "transit") {
+  const mode = commuteMode(modeId);
+  const rows = mode.id === "transit" ? commuteRows(l, commute) : directRows(commute);
+  if (!rows) return "";
+  const when = arrivalWindow(commute);
+  const heading = mode.id === "transit" ? when : mode.heading;
+  const title = mode.id === "transit"
+    ? `The quickest journey by public transport on a weekday morning${
+      commute.date ? ` (the timetable for ${esc(commute.date)})` : ""} that has you at work ${esc(when)}. Includes the walk at both ends.`
+    : `The quickest route ${esc(mode.heading)}, from OpenStreetMap${
+      mode.id === "car" ? ", on empty roads: it knows nothing of traffic" : ""}.`;
+  const toggle = COMMUTE_MODES.map(m => `<button type="button" class="mode${m.id === mode.id ? " on" : ""}"
+      data-mode="${m.id}" aria-pressed="${m.id === mode.id}" title="${m.label}" aria-label="${m.label}">${
+      glyph(m.glyph, 15)}</button>`).join("");
+  return `<div class="commute-head">
+        <h2 class="eyebrow">Commute${heading ? ` · ${esc(heading)}` : ""}</h2>
+        <div class="mode-toggle" role="group" aria-label="Commute by">${toggle}</div>
+      </div>
+      <div class="proximity" title="${title}">${rows}</div>`;
+}
+
+/* The commute block and its routes on the map, for the mode chosen. Its own
+   box in the panel, so switching mode redraws this and nothing else. */
+function renderCommute(l) {
+  const box = currentView().commute && document.getElementById("commute-box");
+  if (!box) {
+    clearRoutes();
+    return;
+  }
+  box.innerHTML = commuteSection(l, state.commute, state.commuteMode);
+  box.querySelectorAll("[data-mode]").forEach(button => {
+    button.onclick = () => setCommuteMode(button.dataset.mode, l);
+  });
+  clearRoutes();
+  if (state.commuteMode === "transit") fillJourneys(l, state.commute);
+  else fillDirect(l, state.commute, state.commuteMode);
+}
+
+function setCommuteMode(id, l) {
+  state.commuteMode = commuteMode(id).id;
+  try {
+    localStorage.setItem(COMMUTE_MODE_KEY, state.commuteMode);
+  } catch {
+    // Private browsing: the choice holds for this visit, not the next.
+  }
+  if (state.selected === l) renderCommute(l);
+}
+
+/* Door to door by car or bike, asked of the router for each workplace, each
+   row filled in as its answer arrives and the map drawn once all are in -
+   unless another house or mode has been chosen meanwhile. */
+function fillDirect(l, commute, modeId) {
+  const mode = commuteMode(modeId);
+  const current = () => state.selected === l && state.commuteMode === mode.id;
+  const places = (commute && commute.workplaces) || [];
+  Promise.all(places.map((w, i) =>
+    routeVia(mode.profile, [l.lat, l.lon], [w.lat, w.lon]).then(r => {
+      if (!current()) return r;
+      const time = document.getElementById(`commute-time-${i}`);
+      if (time) time.textContent = r ? duration(r.duration) : "No route";
+      const slot = document.getElementById(`journey-${i}`);
+      if (slot) slot.innerHTML = directHtml(r, mode);
+      return r;
+    }))).then(results => {
+    if (current()) drawDirectRoutes(l, results, mode);
+  });
+}
+
+// Metres as kilometres, to one place under 20 km and whole ones above.
+const km = m => (m < 20000 ? (m / 1000).toFixed(1) : Math.round(m / 1000)) + " km";
+
+/* A car or bike journey as a bar of one colour - there are no changes to
+   draw - saying how far, and for the car on what terms. */
+function directHtml(r, mode) {
+  if (!r) return "";
+  return `<div class="journey-bar"><span class="seg ride direct" style="flex-grow:1;background:${
+      mode.colour};color:#fff;fill:currentColor">${glyph(mode.glyph, 13)}${km(r.distance)}</span></div>${
+    mode.note ? `<p class="direct-note">${esc(mode.note)}</p>` : ""}`;
+}
+
+/* Each home's journeys are a file of their own, fetched when its panel
+   opens - a couple of kilobytes, against the megabytes every home's together
+   would be. Kept once fetched, so going back to a house is instant. */
+const journeyFetches = new Map();
+
+function journeysFor(caseId) {
+  if (!journeyFetches.has(caseId)) {
+    journeyFetches.set(caseId,
+      fetchJson(`data/journeys/${encodeURIComponent(caseId)}.json?build=${
+        encodeURIComponent(state.build)}`).then(trips => {
+        if (!trips) journeyFetches.delete(caseId);   // let the next open try again
+        return trips;
+      }));
+  }
+  return journeyFetches.get(caseId);
+}
+
+function fillJourneys(l, commute) {
+  const places = (commute && commute.workplaces) || [];
+  if (!places.some(w => l[w.column] != null)) return;
+  journeysFor(l.case_id).then(trips => {
+    // Another house, or another way to work, was chosen meanwhile.
+    if (state.selected !== l || state.commuteMode !== "transit") return;
+    places.forEach((w, i) => {
+      const slot = document.getElementById(`journey-${i}`);
+      if (slot) slot.innerHTML = journeyHtml(trips ? trips[i] : null, w);
+    });
+    drawRoutes(l, trips);
+  });
+}
+
+// Seconds after midnight, as the timetable keeps them, to a clock face.
+const clockTime = s => {
+  const m = Math.round(s / 60);
+  return `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
+const duration = s => Math.max(1, Math.round(s / 60)) + " min";
+
+/* White on the dark line colours, dark ink on the light ones - M2 and F
+   yellow, the buses, the Bx green - which white would vanish into. */
+function inkOn(hex) {
+  const n = parseInt(String(hex).replace("#", ""), 16);
+  const lum = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+  return lum > 150 ? "#16202e" : "#fff";
+}
+
+/* The legs laid end to end on the clock, with the waits between them made
+   explicit: a journey stores when each vehicle leaves, and anything between
+   arriving at a stop and that is time spent standing on the platform. */
+function timeline(j) {
+  const steps = [];
+  let t = j.leave;
+  for (const leg of j.legs) {
+    if (leg[0] === "walk") {
+      steps.push({ kind: "walk", start: t, end: t + leg[1] });
+      t += leg[1];
+    } else {
+      const [, line, mode, colour, from, to, dep, arr] = leg;
+      if (dep - t >= 60) steps.push({ kind: "wait", start: t, end: dep });
+      steps.push({ kind: "ride", start: dep, end: arr, line, mode, colour, from, to });
+      t = arr;
+    }
+  }
+  return steps;
+}
+
+const MODE_NAMES = {
+  s_train: "S-train", metro: "Metro", letbane: "Letbane", train: "Train",
+  bus: "Bus", ferry: "Ferry",
+};
+
+const WALKER_SVG =
+  `<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><circle cx="8.6" cy="2.4" r="1.6"/>` +
+  `<path d="M7.3 5.1 5 6.6 4.3 9.4l1.3.3.6-2.2 1-.6-.9 4.2-2 3.4 1.2.7 2.1-3.5.9-1.6 1.5 1.6.7 3.4 1.3-.3-.8-3.9-1.6-1.8.5-2.4.5 1.1 2 .9.5-1.2-1.6-.8-.9-2c-.4-.7-1.3-1-2.2-.6z"/></svg>`;
+
+/* The journey as a bar - each stretch as wide as the time it takes, rides
+   in their line's colour - and, folded under it, the stops and times. */
+function journeyHtml(j, w) {
+  if (!j) return "";
+  const steps = timeline(j);
+  const rides = steps.filter(s => s.kind === "ride");
+
+  const bar = steps.map(s => {
+    const grow = Math.max(s.end - s.start, 30);
+    if (s.kind === "ride") {
+      return `<span class="seg ride" style="flex-grow:${grow};background:${esc(s.colour)};color:${inkOn(s.colour)}"
+        title="${esc(MODE_NAMES[s.mode] || "")} ${esc(s.line)}: ${esc(s.from)} → ${esc(s.to)}">${esc(s.line)}</span>`;
+    }
+    return s.kind === "walk"
+      ? `<span class="seg walk" style="flex-grow:${grow}" title="Walk ${duration(s.end - s.start)}">${WALKER_SVG}</span>`
+      : `<span class="seg wait" style="flex-grow:${grow}" title="Wait ${duration(s.end - s.start)}"></span>`;
+  }).join("");
+
+  const changes = !rides.length ? "on foot"
+    : rides.length === 1 ? "direct"
+    : rides.length === 2 ? "1 change" : `${rides.length - 1} changes`;
+
+  const list = steps.map((s, i) => {
+    if (s.kind === "ride") {
+      return `<li class="step"><span class="t">${clockTime(s.start)}</span>
+        <span class="line" style="background:${esc(s.colour)};color:${inkOn(s.colour)}">${esc(s.line)}</span>
+        <span class="what">${esc(s.from)} → ${esc(s.to)}
+          <span class="dim">${esc(MODE_NAMES[s.mode] || "")}, arrives ${clockTime(s.end)}</span></span></li>`;
+    }
+    if (s.kind === "wait") {
+      return `<li class="step quiet"><span class="t"></span><span class="what">Wait ${duration(s.end - s.start)}</span></li>`;
+    }
+    const next = steps.slice(i + 1).find(n => n.kind === "ride");
+    const prev = steps.slice(0, i).reverse().find(n => n.kind === "ride");
+    // Getting off at Vanløse St. and walking "to Vanløse St." is a change of
+    // platform, and should say so.
+    const what = prev && next && prev.to === next.from
+      ? `Change at ${esc(next.from)}, ${duration(s.end - s.start)} walk`
+      : `Walk ${duration(s.end - s.start)} to ${esc(next ? next.from : w.name)}`;
+    return `<li class="step quiet"><span class="t">${i === 0 ? clockTime(s.start) : ""}</span>
+      <span class="what">${what}</span></li>`;
+  }).join("");
+
+  return `<div class="journey-bar">${bar}</div>
+    <details class="journey-steps">
+      <summary>Leave ${clockTime(j.leave)} · arrive ${clockTime(j.arrive)} · ${changes}</summary>
+      <ol>${list}<li class="step"><span class="t">${clockTime(j.arrive)}</span>
+        <span class="what">Arrive at ${esc(w.name)}</span></li></ol>
+    </details>`;
+}
+
 /* The Danish energy scale in its own colours, off Energistyrelsen's own house
    marks: dark green at the top, then green, lime, yellow, gold, orange, red.
    The letter means nothing to anyone who has not memorised the scale; the
@@ -1300,6 +1828,14 @@ function energyLabel(label) {
   return `<span class="energy" style="background:${colour};color:${ink}">${esc(step)}</span>`;
 }
 
+/* Living space and rooms in one cell, "92 m² · 3 rooms": the two halves of
+   how big a home is. A missing half is a dash rather than a gap. */
+function spaceAndRooms(l) {
+  const rooms = asNumber(l.rooms);
+  const roomText = rooms == null ? "— rooms" : `${num(rooms)} ${rooms === 1 ? "room" : "rooms"}`;
+  return `${num(l.housing_area)} m² · ${roomText}`;
+}
+
 // A pin dropped on the exact coordinates, not a search for the street name.
 const googleMapsUrl = l =>
   `https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lon}`;
@@ -1315,39 +1851,43 @@ function showDetail(caseId) {
       ${starButton(l.case_id)}
       <button class="detail-close" id="detail-close">Close</button>
     </div>
-    ${l.image_url ? `<img class="detail-img" src="${esc(l.image_url)}" alt="">` : ""}
-    <div class="detail-body">
-      <p class="detail-price">${kr(l.price)}</p>
-      <p class="detail-addr">${esc(l.address || "")}, ${esc(l.zip_code || "")} ${esc(l.city || "")}
-        &middot; ${esc(TYPE_NAMES[l.address_type] || l.address_type || "")}</p>
-      <dl class="spec">
-        <div><dt>Living space</dt><dd>${num(l.housing_area)} m²</dd></div>
-        <div><dt>Price per m²</dt><dd>${num(l.price_per_area)} kr</dd></div>
-        <div><dt>Lot</dt><dd>${num(l.lot_area)} m²</dd></div>
-        <div><dt>Basement</dt><dd>${num(l.basement_area)} m²</dd></div>
-        <div><dt>Rooms</dt><dd>${num(l.rooms)}</dd></div>
-        <div><dt>Floors</dt><dd>${num(l.floors)}</dd></div>
-        <div><dt>Built</dt><dd>${esc(l.year_built || "—")}</dd></div>
-        <div><dt>Energy</dt><dd>${energyLabel(l.energy_label)}</dd></div>
-        <div><dt>Monthly expense</dt><dd>${num(l.monthly_expense)} kr</dd></div>
-        <div><dt>Net mortgage</dt><dd>${num(l.net_mortgage)} kr</dd></div>
-        <div><dt>Days listed</dt><dd>${num(l.days_on_market)}</dd></div>
-        <div><dt>Price change</dt><dd>${esc(l.price_change_pct ? l.price_change_pct + " %" : "None")}</dd></div>
-        <div><dt>To motorway</dt><dd>${metres(l.dist_motorway_m)}</dd></div>
-        <div><dt>To nearest ghetto</dt><dd>${l.dist_ghetto_m < 0 ? "Inside" : metres(l.dist_ghetto_m)}</dd></div>
-        <div><dt>Traffic noise</dt><dd title="dB Lden from the 2022 national mapping: road, rail and Metro/Letbane, whichever is loudest here">${noiseLabel(l.noise_db)}</dd></div>
-        <div><dt>Extreme rain</dt><dd title="The smallest rain scenario, 15 to 150 mm, that puts water within 20 m of the home, in SDFI's hydrological elevation model">${rainLabel(l.rain_mm)}</dd></div>
-        <div><dt>Sea rise</dt><dd title="The smallest sea rise, 0.5 to 6 m, that puts water within 20 m of the home, in SDFI's hydrological elevation model">${seaLabel(l.sea_m)}</dd></div>
-      </dl>
-
-      <h2 class="eyebrow">Nearest transit</h2>
-      <div class="proximity">${proximityRows(l)}</div>
-      <p class="detail-desc">Listed by ${esc(l.realtor || "—")}</p>
+    <div class="detail-hero${l.image_url ? "" : " no-img"}">
+      ${l.image_url ? `<img class="detail-img" src="${esc(l.image_url)}" alt="">` : ""}
       <div class="detail-links">
         ${l.case_url ? `<a class="detail-link" href="${esc(l.case_url)}" target="_blank" rel="noopener">Open at the agent</a>` : ""}
         ${l.lat != null ? `<a class="detail-link ghost-link" href="${esc(googleMapsUrl(l))}"
              target="_blank" rel="noopener">Google Maps</a>` : ""}
       </div>
+    </div>
+    <div class="detail-body">
+      <p class="detail-price">${kr(l.price)}</p>
+      <p class="detail-addr">${esc(l.address || "")}, ${esc(l.zip_code || "")} ${esc(l.city || "")}
+        &middot; <span class="addr-type">${esc(TYPE_NAMES[l.address_type] || l.address_type || "")}${
+        l.energy_label ? ` ${energyLabel(l.energy_label)}` : ""}</span></p>
+      <dl class="spec">
+        <div><dt>Space</dt><dd>${spaceAndRooms(l)}</dd></div>
+        <div><dt>Built</dt><dd>${esc(l.year_built || "—")}</dd></div>
+        <div class="split">
+          <div><dt>Lot</dt><dd>${num(l.lot_area)} m²</dd></div>
+          <div><dt>Basement</dt><dd>${num(l.basement_area)} m²</dd></div>
+        </div>
+        <div><dt>Price per m²</dt><dd>${num(l.price_per_area)} kr</dd></div>
+        <div><dt>Monthly expense</dt><dd>${num(l.monthly_expense)} kr</dd></div>
+        <div><dt>Net mortgage</dt><dd>${num(l.net_mortgage)} kr</dd></div>
+        <div class="split">
+          <div><dt>Days listed</dt><dd>${num(l.days_on_market)}</dd></div>
+          <div><dt>Price change</dt><dd>${esc(l.price_change_pct ? l.price_change_pct + " %" : "None")}</dd></div>
+        </div>
+        <div><dt>To nearest ghetto</dt><dd>${l.dist_ghetto_m < 0 ? "Inside" : metres(l.dist_ghetto_m)}</dd></div>
+        <div><dt>To motorway</dt><dd>${metres(l.dist_motorway_m)}</dd></div>
+        <div><dt>Traffic noise</dt><dd title="dB Lden from the 2022 national mapping: road, rail and Metro/Letbane, whichever is loudest here">${noiseLabel(l.noise_db)}</dd></div>
+      </dl>
+
+      <div data-hide-in="marcus">
+        <h2 class="eyebrow">Nearest transit</h2>
+        <div class="proximity">${proximityRows(l)}</div>
+      </div>
+      ${currentView().commute ? `<div id="commute-box"></div>` : ""}
     </div>`;
 
   document.getElementById("detail-close").onclick = closeDetail;
@@ -1355,8 +1895,10 @@ function showDetail(caseId) {
     document.getElementById("detail-star").onclick = () => toggleFavorite(l.case_id);
   }
 
-  focusListing(l);
-  showBusesNear(l.lat, l.lon);
+  renderCommute(l);
+  // Framing the journeys says where the house is too; a house with no
+  // commute to frame gets the old zoom onto its own pin.
+  if (!(currentView().commute && frameCommute(l, state.commute))) focusListing(l);
 }
 
 /* ---------- favorites ---------- */
@@ -1854,6 +2396,15 @@ async function init() {
     const [south, west, north, east] = meta.view_bbox;
     map.fitBounds([[south, west], [north, east]]);
   }
+
+  state.commute = meta.commute || null;
+  state.commuteMode = storedCommuteMode();
+  state.build = meta.build || "";
+  drawWorkplaces(state.commute);
+  state.view = viewFromUrl();
+  document.getElementById("view-switch").onclick = () =>
+    setView(Object.keys(VIEWS).find(id => id !== state.view));
+  applyView();
 
   document.getElementById("brand-sub").textContent =
     `${num(meta.bounds.total)} homes · scraped ${(meta.bounds.updated_at || "").slice(0, 10)}`;

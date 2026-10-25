@@ -19,9 +19,9 @@ STATIC = ROOT / "src/finddatbolig/static"
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 @pytest.mark.parametrize(
     "suite",
-    ["app.test.mjs", "init.test.mjs", "filter.test.mjs", "buses.test.mjs",
+    ["app.test.mjs", "init.test.mjs", "filter.test.mjs",
      "noise.test.mjs", "flood.test.mjs", "keywords.test.mjs",
-     "favorites.test.mjs"],
+     "favorites.test.mjs", "commute.test.mjs", "views.test.mjs"],
 )
 def test_the_browser_code_passes_its_own_checks(suite):
     result = subprocess.run(

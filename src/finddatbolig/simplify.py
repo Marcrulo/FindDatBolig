@@ -11,12 +11,15 @@ Point = tuple[float, float]
 
 
 def _perpendicular_distance(p: Point, a: Point, b: Point) -> float:
-    if a == b:
-        return ((p[0] - a[0]) ** 2 + (p[1] - a[1]) ** 2) ** 0.5
+    """Distance from p to the segment a-b - not to the infinite line through
+    them. A route that runs to the end of a road and comes back the same way
+    has its turning point on that line, and measuring to the line drops it:
+    the bus would be drawn turning round short of where it really turns."""
     dx, dy = b[0] - a[0], b[1] - a[1]
-    # Twice the triangle area over the base length is the height.
-    num = abs(dy * p[0] - dx * p[1] + b[0] * a[1] - b[1] * a[0])
-    return num / ((dx * dx + dy * dy) ** 0.5)
+    if dx == 0 and dy == 0:
+        return ((p[0] - a[0]) ** 2 + (p[1] - a[1]) ** 2) ** 0.5
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)))
+    return ((p[0] - a[0] - t * dx) ** 2 + (p[1] - a[1] - t * dy) ** 2) ** 0.5
 
 
 def simplify(points: list[Point], tolerance: float) -> list[Point]:

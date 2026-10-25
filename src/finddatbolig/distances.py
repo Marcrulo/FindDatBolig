@@ -14,7 +14,8 @@ import sqlite3
 from collections import defaultdict
 from pathlib import Path
 
-from .config import GEO_DIR, STATIONS_PATH
+from .commute import CommuteTable
+from .config import COMMUTE_PATH, GEO_DIR, STATIONS_PATH, WORKPLACES
 from .flood import RAIN, SEA, FloodGrid
 from .noise import GRID_PATH, NoiseGrid
 
@@ -183,8 +184,11 @@ def update_all(
     noise_path: Path = GRID_PATH,
     rain_path: Path = RAIN.grid_path,
     sea_path: Path = SEA.grid_path,
+    commute_path: Path = COMMUTE_PATH,
+    workplaces: list[dict] = WORKPLACES,
 ) -> int:
-    """Fill in the transit-proximity, noise and flood columns for every listing."""
+    """Fill in the transit-proximity, noise, flood and commute columns for
+    every listing."""
     systems = load_stations(stations_path)
 
     motorways = SegmentIndex(_load_segments("motorway"))
@@ -199,6 +203,11 @@ def update_all(
         for layer, path in ((RAIN, rain_path), (SEA, sea_path))
     ]
 
+    # Built by `fdb commute` and committed. Unlike the grids, no table means no
+    # times rather than the old ones: the times belong to an address, and the
+    # panel names whatever address config holds now.
+    commute = CommuteTable.load(commute_path) if Path(commute_path).exists() else None
+
     rows = conn.execute(
         "SELECT case_id, lat, lon FROM listings WHERE lat IS NOT NULL"
     ).fetchall()
@@ -211,6 +220,9 @@ def update_all(
             name, dist = nearest_station(lat, lon, systems[system])
             values[system] = (dist, name)
         motorway = motorways.nearest_m(lat, lon) if motorways.segments else None
+        trips = [
+            commute.journey(lat, lon, w) if commute else None for w in workplaces
+        ]
         updates.append(
             (
                 values["s_train"][0],
@@ -227,6 +239,16 @@ def update_all(
                     layer.amount(grid.severity_near(lat, lon)) if grid else None
                     for layer, grid in floods
                 ),
+                *(
+                    None if j is None
+                    else math.ceil((j["arrive"] - j["leave"]) / 60)
+                    for j in trips
+                ),
+                *(
+                    None if j is None
+                    else json.dumps(j, ensure_ascii=False, separators=(",", ":"))
+                    for j in trips
+                ),
                 row["case_id"],
             )
         )
@@ -240,8 +262,14 @@ def update_all(
              dist_motorway_m = ?,
              noise_db = COALESCE(?, noise_db),
              rain_mm = COALESCE(?, rain_mm),
-             sea_m = COALESCE(?, sea_m)
-           WHERE case_id = ?""",
+             sea_m = COALESCE(?, sea_m),
+             {commute}
+           WHERE case_id = ?""".format(
+            commute=", ".join(
+                [f"{w['column']} = ?" for w in workplaces]
+                + [f"{w['journey']} = ?" for w in workplaces]
+            )
+        ),
         updates,
     )
     conn.commit()
