@@ -12,6 +12,8 @@ const asNumber = n => {
 const kr = n => asNumber(n) == null ? "—" : asNumber(n).toLocaleString("da-DK") + " kr";
 const num = n => asNumber(n) == null ? "—" : asNumber(n).toLocaleString("da-DK");
 const metres = m => m == null ? "—" : m >= 1000 ? (m / 1000).toFixed(1) + " km" : m + " m";
+const minutes = m => m == null ? "—" : m < 60 ? m + " min"
+  : Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : "");
 /* noise_db holds the top of a band, so 65 means the 60-65 one. The two ends
    of the scale are open: the national mapping draws nothing below 55 dB and
    stops naming bands above 75. */
@@ -264,18 +266,21 @@ const RANGE_FILTERS = [
    the data can answer, and there is no dead stretch to drag across. The URL
    still carries dB, because that is what a shared link should say.
 
-   Strictest first and "any" at the far right, so dragging right always
-   loosens. The other way round put the loosest setting at the left end and
-   the strictest one notch in from it, which reads backwards on a scale that
-   is otherwise quiet-to-loud. */
-const NOISE_DB = [55, 60, 65, 70, 75, 0];
-const NOISE_ANY_STEP = NOISE_DB.length - 1;
+   Strictest first and the loudest band, over 75, at the far right, so
+   dragging right always loosens. Every home is at or under that band, so it
+   sets no limit and puts no key in the URL. */
+const NOISE_DB = [55, 60, 65, 70, 75, 80];
+const NOISE_TOP_STEP = NOISE_DB.length - 1;
 
-/* Where each slider sets no limit. 0 for all of them but noise, whose "any"
-   is at the far right - so anything that resets a slider asks here rather
-   than assuming 0, which on the noise slider is the strictest setting. */
-const ANY_STEP = { noise_max: NOISE_ANY_STEP };
-const anyStep = id => ANY_STEP[id] ?? 0;
+/* The commute ceiling, in minutes. The slider rests here, and unlike the
+   noise slider's far end this one does filter: see apiParams. */
+const COMMUTE_MAX_MIN = 90;
+
+/* Where each slider rests. 0 for most of them, but noise and the commute
+   rest at the far right - so anything that resets a slider asks here rather
+   than assuming 0, which on those two is the strictest setting. */
+const REST_STEP = { noise_max: NOISE_TOP_STEP, commute_max: COMMUTE_MAX_MIN };
+const anyStep = id => REST_STEP[id] ?? 0;
 
 /* The water sliders are floors - "dry through at least this much" - so they
    open at "any" on the left like the other floors, and each step to the
@@ -357,6 +362,19 @@ function matchesFilters(l, p) {
       return d != null && d <= limit;
     });
     if (!near) return false;
+  }
+
+  /* The commute has to work to every workplace, not just one of them. A
+     home with no way there by the deadline has no time to hold against the
+     limit, and fails. Before `fdb commute` has ever been run there are no
+     times at all, and the filter stands aside rather than hide everything. */
+  {
+    const limit = asNumber(p.get("commute_max"));
+    const places = (state.commute && state.commute.date && state.commute.workplaces) || [];
+    if (limit != null && !places.every(w => {
+      const min = asNumber(l[w.column]);
+      return min != null && min <= limit;
+    })) return false;
   }
 
   /* A floor on the distance to the edge of the nearest circle, never below
@@ -479,12 +497,18 @@ function params() {
     if (v > 0) p.set("ghetto_min", v);
   }
 
+  {
+    // At rest it is not worth a key; apiParams puts the limit back. A blank
+    // is at rest too, not 0 minutes, which would hide every home there is.
+    const v = document.getElementById("commute_max").value;
+    if (v !== "" && +v < COMMUTE_MAX_MIN) p.set("commute_max", +v);
+  }
+
   /* An unset slider is no limit, not step 0. Step 0 is the strictest setting
      there is, and reading a blank as "55 dB" would hide most of the map on
      the strength of a control nobody had touched. */
   const step = document.getElementById("noise_max").value;
-  const noise = step === "" ? 0 : NOISE_DB[+step];
-  if (noise) p.set("noise_max", noise);
+  if (step !== "" && +step !== NOISE_TOP_STEP) p.set("noise_max", NOISE_DB[+step]);
 
   for (const [key, , steps] of FLOOD_FILTERS) {
     const floor = steps[+document.getElementById(key).value] || 0;
@@ -509,6 +533,12 @@ function params() {
 /* queryListings takes sort and desc as separate parameters. */
 function apiParams() {
   const p = forView(params());
+  /* The commute slider at rest still asks for an hour and a half at most,
+     but says so here rather than in the URL or as a chip that clearing
+     would only put back. Not in a view that hides the commute. */
+  if (!currentView().hides.includes("commute_max") && !p.has("commute_max")) {
+    p.set("commute_max", COMMUTE_MAX_MIN);
+  }
   const [sort, dir] = (p.get("order") || "price").split(":");
   p.delete("order");
   p.set("sort", sort);
@@ -777,6 +807,7 @@ const FILTER_LABELS = [
   { keys: ["year_min"], label: "Built", fmt: a => "from " + a },
   { keys: ["dom_min", "dom_max"], label: "Days listed", fmt: range },
   { keys: ["transit_max"], label: "Public transport", fmt: a => "≤ " + metres(a) },
+  { keys: ["commute_max"], label: "Commute", fmt: a => "≤ " + minutes(asNumber(a)) },
   { keys: ["ghetto_min"], label: "Ghettos", fmt: a => "≥ " + metres(asNumber(a)) },
   { keys: ["noise_max"], label: "Noise", fmt: a => "≤ " + a + " dB" },
   { keys: ["rain_min"], label: "Rain", fmt: a => "dry to " + a + " mm" },
@@ -951,7 +982,7 @@ const VIEWS = {
                                      "rooms_min", "rooms_max", "year_min",
                                      "dom_min", "dom_max"],
             washes: ["rain", "sea"], commute: true },
-  dennis: { label: "Dennis", hides: [], washes: [], commute: false },
+  dennis: { label: "Dennis", hides: ["commute_max"], washes: [], commute: false },
 };
 /* Dennis's view is the page as it comes; Marcus's is the page with
    ?view=marcus on it. The view lives in the address and nowhere else, so a
@@ -1089,9 +1120,11 @@ async function loadNoise() {
     className: "wash-overlay",
   }).addTo(noiseLayer);
 
-  // The last step is "any", which is not a band and is not coloured.
+  /* Each step in the colour of the band it stops at. The first, under 55,
+     is one the mapping does not draw, so it is not coloured either. */
+  const colourOf = Object.fromEntries(meta.legend.map(step => [step.db, step.colour]));
   paintSteps(document.getElementById("noise_max"),
-             [...meta.legend.map(step => step.colour), null]);
+             NOISE_DB.map(db => colourOf[db] || null));
 
   document.getElementById("noise-legend").innerHTML = washLegend(meta.legend);
 }
@@ -2420,7 +2453,10 @@ async function init() {
       count: g.covers.reduce((n, t) => n + (typeCounts[t] || 0), 0),
     }))
     .filter(chip => chip.count > 0));
-  buildChips("energy", meta.energy.map(e => ({ value: e, label: e })));
+  buildChips("energy", meta.energy.map(e => ({
+    value: e, label: e, colour: ENERGY_COLOURS[energyStep(e)],
+    ink: ENERGY_ON_LIGHT.has(energyStep(e)) ? "#16202e" : "#fff",
+  })));
 
   for (const el of document.querySelectorAll("#filters input, #filters select")) {
     /* The keyword box refreshes when a tag is finished, not on every
@@ -2463,7 +2499,18 @@ async function init() {
     // The label already says dB, so the value is just the number.
     const input = document.getElementById("noise_max");
     const out = document.getElementById("noise_max_out");
-    const sync = () => { out.textContent = NOISE_DB[+input.value] || "any"; };
+    const sync = () => {
+      const db = NOISE_DB[+input.value];
+      out.textContent = db === 80 ? "over 75" : db;
+    };
+    input.addEventListener("input", sync);
+    sync();
+  }
+
+  {
+    const input = document.getElementById("commute_max");
+    const out = document.getElementById("commute_max_out");
+    const sync = () => { out.textContent = "≤ " + minutes(+input.value); };
     input.addEventListener("input", sync);
     sync();
   }
@@ -2630,6 +2677,10 @@ function buildChips(containerId, items) {
       refresh();
     };
     b.dataset.value = item.value;
+    if (item.colour) {
+      b.style.setProperty("--chip-on", item.colour);
+      b.style.setProperty("--chip-on-ink", item.ink);
+    }
     box.appendChild(b);
   }
 }
@@ -2655,7 +2706,7 @@ function restoreFromUrl() {
      quietly apply it. */
   if (p.has("noise_max")) {
     const step = NOISE_DB.indexOf(+p.get("noise_max"));
-    p.set("noise_max", String(step < 0 ? NOISE_ANY_STEP : step));
+    p.set("noise_max", String(step < 0 ? NOISE_TOP_STEP : step));
   }
 
   /* The same for the water floors, which the link carries as an amount. */

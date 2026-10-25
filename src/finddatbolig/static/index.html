@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FindDatBolig</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -15,7 +16,7 @@
 
 <aside id="filters">
   <header class="brand">
-    <span class="brand-mark" aria-hidden="true"></span>
+    <img class="brand-mark" src="favicon.svg" alt="">
     <div class="brand-text">
       <div class="brand-title">
         <h1>FindDatBolig</h1>
@@ -92,6 +93,14 @@
           <output id="transit_max_out">any</output></label>
         <input type="range" id="transit_max" min="0" max="5000" step="100" value="0">
       </div>
+      <!-- Door to door by public transport, to every workplace. It rests at
+           the far end, which is still a limit: a home over an hour and a
+           half from work is not one this view is looking for. -->
+      <div class="slider" data-hide-in="dennis">
+        <label for="commute_max">Public transport to work
+          <output id="commute_max_out">≤ 1 h 30 min</output></label>
+        <input type="range" id="commute_max" min="0" max="90" step="5" value="90">
+      </div>
       <!-- Measured from the edge of the circle the map draws round each
            listed estate, so 0 is right at the edge. A home inside a circle is
            never shown, so there is no "any". -->
@@ -103,12 +112,13 @@
     </section>
 
     <section class="group">
-      <!-- Five bands are mapped and no more, so the slider counts bands, and
-           the last stop is "any" rather than the first: dragging right
-           loosens. It opens there, which is also what "Clear all" restores. -->
+      <!-- The slider counts bands, quietest first, so dragging right
+           loosens. The last stop is the loudest band, over 75 dB, which lets
+           every home through. It opens there, which is also what "Clear all"
+           restores. -->
       <div class="slider banded-slider">
         <label for="noise_max">Max tolerated noise (dB)
-          <output id="noise_max_out">any</output></label>
+          <output id="noise_max_out">over 75</output></label>
         <input type="range" id="noise_max" min="0" max="5" step="1" value="5">
       </div>
       <!-- Open at "any" on the left, and every step to the right asks for a

@@ -106,14 +106,8 @@ body.filters-collapsed #filters { display: none; }
 body.filters-collapsed .view-toggle { left: 108px; }
 
 .brand-mark {
-  width: 12px;
+  width: 34px;
   height: 34px;
-  border-radius: 6px;
-  background: linear-gradient(
-    180deg,
-    #e63511 0 16%, #f68b1f 16% 33%, #fcc019 33% 50%,
-    #50ae30 50% 67%, #00a4eb 67% 84%, #7670b3 84% 100%
-  );
   flex: none;
 }
 
@@ -294,10 +288,12 @@ button:focus-visible {
   cursor: pointer;
 }
 .chip:hover { border-color: #46556a; color: var(--text); }
+/* A chip can bring its own colour for when it is pressed - an energy label
+   lights up in its own step's colour - and otherwise takes the accent. */
 .chip[aria-pressed="true"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #04252a;
+  background: var(--chip-on, var(--accent));
+  border-color: var(--chip-on, var(--accent));
+  color: var(--chip-on-ink, #04252a);
   font-weight: 700;
 }
 .chip .n { opacity: 0.6; margin-left: 4px; font-size: 11px; }

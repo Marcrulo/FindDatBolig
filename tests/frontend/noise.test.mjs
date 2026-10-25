@@ -8,7 +8,7 @@ import assert from "assert";
 import { loadApp, dom } from "./harness.mjs";
 
 const app = loadApp(["matchesFilters", "queryListings", "params",
-                     "restoreFromUrl", "NOISE_DB", "NOISE_ANY_STEP",
+                     "restoreFromUrl", "NOISE_DB", "NOISE_TOP_STEP",
                      "SORTABLE_KEYS", "clearKeys"]);
 
 /* One home per band, plus one the grid never covered. */
@@ -52,12 +52,11 @@ const tests = {
     assert.ok(!ids("noise_max=75").has("unmeasured"));
   },
 
-  "the slider runs strictest first and ends at any"() {
-    // Left to right is quiet to loud and then no limit at all, so dragging
-    // right always loosens. "any" before 55 dB made the far left the loosest
-    // setting and the next notch the strictest.
-    assert.deepStrictEqual(app.NOISE_DB, [55, 60, 65, 70, 75, 0]);
-    assert.strictEqual(app.NOISE_DB[app.NOISE_ANY_STEP], 0);
+  "the slider runs strictest first and ends at the loudest band"() {
+    // Left to right is quiet to loud, so dragging right always loosens. The
+    // last step is over 75 dB, which every home is at or under.
+    assert.deepStrictEqual(app.NOISE_DB, [55, 60, 65, 70, 75, 80]);
+    assert.strictEqual(app.NOISE_DB[app.NOISE_TOP_STEP], 80);
   },
 
   "the slider steps through bands and the url carries dB"() {
@@ -66,7 +65,7 @@ const tests = {
   },
 
   "a slider that has never been touched sets no filter"() {
-    // Now that "any" is the last step rather than the first, an empty or
+    // Now that no limit is the last step rather than the first, an empty or
     // unreadable value can no longer be treated as step 0 - that is the
     // strictest setting there is, and it would silently hide most of the map.
     dom("noise_max").value = "";
@@ -74,7 +73,9 @@ const tests = {
   },
 
   "the slider at rest sets no filter at all"() {
-    dom("noise_max").value = String(app.NOISE_ANY_STEP);
+    // Over 75 dB lets every home through, the loudest and the unmeasured
+    // alike, so the far end is no limit and needs no key.
+    dom("noise_max").value = String(app.NOISE_TOP_STEP);
     assert.strictEqual(app.params().get("noise_max"), null);
   },
 
@@ -92,12 +93,12 @@ const tests = {
     globalThis.location = { search: "?noise_max=63" };
     dom("noise_max").value = "1";
     app.restoreFromUrl();
-    assert.strictEqual(dom("noise_max").value, String(app.NOISE_ANY_STEP));
+    assert.strictEqual(dom("noise_max").value, String(app.NOISE_TOP_STEP));
   },
 
   "removing the noise filter clears it rather than tightening it"() {
     // The chip over the map and the empty-state suggestion both clear a
-    // filter by its keys. Step 0 is "any" on every other slider, but here it
+    // filter by its keys. Step 0 is no limit on most other sliders, but here it
     // is the strictest setting, so resetting to 0 turned "remove the noise
     // filter" into "at most 55 dB".
     dom("noise_max").type = "range";
@@ -105,7 +106,7 @@ const tests = {
     app.clearKeys(["noise_max"]);
     // A real input hands its value back as a string; the stub keeps what it
     // was given.
-    assert.strictEqual(String(dom("noise_max").value), String(app.NOISE_ANY_STEP));
+    assert.strictEqual(String(dom("noise_max").value), String(app.NOISE_TOP_STEP));
     assert.strictEqual(app.params().get("noise_max"), null);
   },
 

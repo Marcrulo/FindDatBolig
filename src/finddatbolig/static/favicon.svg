@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#e2522b"/>
+  <!-- tree, behind the house's right side -->
+  <rect x="45" y="38" width="4" height="14" rx="1" fill="#4a2e18"/>
+  <circle cx="47" cy="30" r="10" fill="#3f8f2a"/>
+  <!-- house -->
+  <path d="M8 31 L26 15 L44 31 Z" fill="#fbf1e1" stroke="#fbf1e1" stroke-width="4" stroke-linejoin="round"/>
+  <rect x="12" y="29" width="28" height="23" fill="#fbf1e1"/>
+  <rect x="22" y="38" width="8" height="14" rx="1" fill="#e2522b"/>
+</svg>

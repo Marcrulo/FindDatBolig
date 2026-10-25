@@ -21,7 +21,8 @@ STATIC = ROOT / "src/finddatbolig/static"
     "suite",
     ["app.test.mjs", "init.test.mjs", "filter.test.mjs",
      "noise.test.mjs", "flood.test.mjs", "keywords.test.mjs",
-     "favorites.test.mjs", "commute.test.mjs", "views.test.mjs"],
+     "favorites.test.mjs", "commute.test.mjs", "views.test.mjs",
+         "commute-filter.test.mjs"],
 )
 def test_the_browser_code_passes_its_own_checks(suite):
     result = subprocess.run(

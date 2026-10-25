@@ -42,7 +42,8 @@ sea-rise filters or map washes, no garage/carport, rooms or built-and-listed
 filters, and no "Nearest
 transit" in the house panel, since the commute answers that question for
 him; the distance-to-public-transport filter stays. Dennis's has
-no commute: no times in the house panel, no routes, and no red pins. A
+no commute: no times in the house panel, no routes, no red pins, and no
+commute-time filter. A
 filter that is set but hidden stops filtering, so nothing narrows the list
 out of sight, but it keeps its value and counts again on switching back.
 The site opens in Dennis's view; Marcus's adds `?view=marcus` to the
@@ -160,6 +161,13 @@ between journeys that take as long - what a travel planner would offer you.
 Under each time the journey is drawn the way a travel
 app draws one - a bar of walks, waits and rides in their line colours, and
 the stops and times folded beneath it.
+
+The "Public transport to work" slider keeps the homes whose commute to
+*every* workplace is within the limit, from 0 to an hour and a half. A home
+with no way there by the deadline fails it. It rests at an hour and a half,
+which still filters: a home further out than that from either workplace is
+not shown, though the limit at rest puts no key in the URL and no chip on
+the map.
 
 While a house is open, both journeys are also on the map, framed beside the
 panel. Rides are drawn in their line's colour along the road or track they

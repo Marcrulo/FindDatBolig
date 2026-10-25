@@ -304,7 +304,7 @@ def run(
         )
 
     out.mkdir(parents=True, exist_ok=True)
-    for name in ("index.html", "app.css", "app.js"):
+    for name in ("index.html", "app.css", "app.js", "favicon.svg"):
         shutil.copyfile(STATIC_DIR / name, out / name)
 
     _write(out / "data/listings.json", homes)
