@@ -113,7 +113,7 @@ const state = {
   commute: null,      // meta.commute: the workplaces and when the times are for
   build: "",          // meta.build: which build the data files belong to
   commuteMode: "transit",   // how the commute is shown: transit, car or bike
-  view: "dennis",     // whose view: see VIEWS
+  view: "marcus",     // whose view: see VIEWS
 };
 
 /* Esri's canvas has no tiles past z16, but a street at z16 is still a street
@@ -705,7 +705,7 @@ function refresh() {
 }
 
 async function load() {
-  history.replaceState(null, "", "?" + urlParams());
+  history.replaceState(null, "", "?" + params());
   renderKeywordTags();
   renderKeywordPending();
 
@@ -984,25 +984,13 @@ const VIEWS = {
             washes: ["rain", "sea"], commute: true },
   dennis: { label: "Dennis", hides: ["commute_max"], washes: [], commute: false },
 };
-/* Dennis's view is the page as it comes; Marcus's is the page with
-   ?view=marcus on it. The view lives in the address and nowhere else, so a
-   bookmark or a shared link opens the view it was made in, and a plain link
-   to the site stays plain. */
-const DEFAULT_VIEW = "dennis";
+/* Dennis's view is switched off for now: Marcus's is the only one the page
+   opens in, there is no switch, and the view is not written to the address.
+   Dennis's entry stays in VIEWS so it can be switched back on. A ?view= left
+   in an old link is ignored, and dropped the first time the address is
+   rewritten. */
+const DEFAULT_VIEW = "marcus";
 const currentView = () => VIEWS[state.view] || VIEWS[DEFAULT_VIEW];
-
-function viewFromUrl(search = location.search) {
-  const v = new URLSearchParams(search).get("view");
-  return VIEWS[v] ? v : DEFAULT_VIEW;
-}
-
-// The address as it should read: the filters, and the view unless it is
-// the default.
-function urlParams() {
-  const p = params();
-  if (state.view !== DEFAULT_VIEW) p.set("view", state.view);
-  return p;
-}
 
 // The query as the current view asks it: without the filters it hides.
 function forView(p) {
@@ -1010,21 +998,12 @@ function forView(p) {
   return p;
 }
 
-const PERSON_SVG =
-  `<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">` +
-  `<circle cx="8" cy="4.6" r="3"/><path d="M2 15c0-3.4 2.7-5.6 6-5.6s6 2.2 6 5.6z"/></svg>`;
-
 /* Put the page in the current view: what shows, what counts, what is drawn. */
 function applyView() {
   const view = currentView();
   for (const id of Object.keys(VIEWS)) {
     document.body.classList.toggle(`view-${id}`, id === state.view);
   }
-  const other = Object.keys(VIEWS).find(id => id !== state.view);
-  const button = document.getElementById("view-switch");
-  button.innerHTML = `${PERSON_SVG}${esc(view.label)}`;
-  button.title = `${view.label}'s view - switch to ${VIEWS[other].label}'s`;
-  button.setAttribute("aria-label", button.title);
 
   // A wash this view hides goes off the map with its radio button.
   if (WASHES.some(([n]) => view.washes.includes(n) && document.getElementById(`layer-${n}`).checked)) {
@@ -1033,14 +1012,6 @@ function applyView() {
   if (view.commute) workLayer.addTo(map); else map.removeLayer(workLayer);
   // An open house is redrawn with or without its commute.
   if (state.selected && !detail.hidden) showDetail(state.selected.case_id);
-}
-
-function setView(id) {
-  if (!VIEWS[id] || id === state.view) return;
-  state.view = id;
-  applyView();
-  // Rewrites the address, with or without ?view=, along with the list.
-  refresh();
 }
 
 /* ---------- systems on the map ---------- */
@@ -2438,9 +2409,7 @@ async function init() {
   state.commuteMode = storedCommuteMode();
   state.build = meta.build || "";
   drawWorkplaces(state.commute);
-  state.view = viewFromUrl();
-  document.getElementById("view-switch").onclick = () =>
-    setView(Object.keys(VIEWS).find(id => id !== state.view));
+  state.view = DEFAULT_VIEW;
   applyView();
 
   document.getElementById("brand-sub").textContent =

@@ -124,19 +124,6 @@ body.filters-collapsed .view-toggle { left: 108px; }
    there are two views and a click can only mean the other one. */
 .brand-text { min-width: 0; flex: 1; }
 .brand-title { display: flex; align-items: center; gap: 8px; }
-.view-switch {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 13px;
-  fill: currentColor;
-}
-.view-switch svg { display: block; }
-
 /* What a view hides is not drawn at all, so it takes no space either. */
 body.view-marcus [data-hide-in~="marcus"],
 body.view-dennis [data-hide-in~="dennis"] { display: none !important; }
