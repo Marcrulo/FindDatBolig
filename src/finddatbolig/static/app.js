@@ -1929,9 +1929,13 @@ function showDetail(caseId) {
   }
 
   renderCommute(l);
-  // Framing the journeys says where the house is too; a house with no
-  // commute to frame gets the old zoom onto its own pin.
-  if (!(currentView().commute && frameCommute(l, state.commute))) focusListing(l);
+  /* Framing the journeys says where the house is too; a house with no
+     commute to frame gets the old zoom onto its own pin. On a phone the
+     house takes the whole screen and the journeys are under it, so framing
+     them only moves the map out from under the reader for nothing to see -
+     there it is the pin that is focused, as in a view with no commute. */
+  const narrow = window.matchMedia("(max-width: 860px)").matches;
+  if (!(currentView().commute && !narrow && frameCommute(l, state.commute))) focusListing(l);
 }
 
 /* ---------- favorites ---------- */
