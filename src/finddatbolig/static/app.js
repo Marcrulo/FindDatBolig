@@ -1765,11 +1765,11 @@ function journeyHtml(j, w) {
     const grow = Math.max(s.end - s.start, 30);
     if (s.kind === "ride") {
       return `<span class="seg ride" style="flex-grow:${grow};background:${esc(s.colour)};color:${inkOn(s.colour)}"
-        title="${esc(MODE_NAMES[s.mode] || "")} ${esc(s.line)}: ${esc(s.from)} → ${esc(s.to)}">${esc(s.line)}</span>`;
+        data-tip="${duration(s.end - s.start)}">${esc(s.line)}</span>`;
     }
     return s.kind === "walk"
-      ? `<span class="seg walk" style="flex-grow:${grow}" title="Walk ${duration(s.end - s.start)}">${WALKER_SVG}</span>`
-      : `<span class="seg wait" style="flex-grow:${grow}" title="Wait ${duration(s.end - s.start)}"></span>`;
+      ? `<span class="seg walk" style="flex-grow:${grow}" data-tip="${duration(s.end - s.start)}">${WALKER_SVG}</span>`
+      : `<span class="seg wait" style="flex-grow:${grow}" data-tip="${duration(s.end - s.start)}"></span>`;
   }).join("");
 
   const changes = !rides.length ? "on foot"
@@ -1804,6 +1804,43 @@ function journeyHtml(j, w) {
         <span class="what">Arrive at ${esc(w.name)}</span></li></ol>
     </details>`;
 }
+
+/* Each stretch of a journey bar says how long it takes: on hover with a
+   mouse, on a tap with a finger. One floating label for the whole page,
+   since the bar clips anything drawn inside it. */
+const segTip = document.createElement("div");
+segTip.className = "seg-tip";
+segTip.hidden = true;
+document.body.appendChild(segTip);
+let segTipFor = null;
+
+function showSegTip(seg) {
+  segTipFor = seg;
+  segTip.textContent = seg.dataset.tip;
+  segTip.hidden = false;
+  const r = seg.getBoundingClientRect();
+  const w = segTip.offsetWidth;
+  const x = Math.min(Math.max(r.left + r.width / 2 - w / 2, 4), innerWidth - w - 4);
+  segTip.style.left = `${x}px`;
+  segTip.style.top = `${r.top - segTip.offsetHeight - 6}px`;
+}
+function hideSegTip() {
+  segTipFor = null;
+  segTip.hidden = true;
+}
+
+document.addEventListener("pointerover", e => {
+  if (e.pointerType !== "mouse") return;
+  const seg = e.target.closest(".journey-bar .seg[data-tip]");
+  if (seg) showSegTip(seg);
+  else if (segTipFor) hideSegTip();
+});
+document.addEventListener("click", e => {
+  const seg = e.target.closest(".journey-bar .seg[data-tip]");
+  if (seg && (seg !== segTipFor || e.pointerType === "mouse")) showSegTip(seg);
+  else if (segTipFor) hideSegTip();
+});
+document.addEventListener("scroll", () => segTipFor && hideSegTip(), true);
 
 /* The Danish energy scale in its own colours, off Energistyrelsen's own house
    marks: dark green at the top, then green, lime, yellow, gold, orange, red.

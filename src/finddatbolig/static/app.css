@@ -746,6 +746,21 @@ tbody tr:hover { background: var(--panel-2); }
 .journey-bar .walk svg { background: var(--panel); border-radius: 2px; }
 .journey-bar .wait { border-bottom: 2px dotted var(--edge); height: 11px; align-self: start; }
 
+.journey-bar .seg[data-tip] { cursor: default; }
+.seg-tip {
+  position: fixed;
+  z-index: 2000;
+  pointer-events: none;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--text);
+  color: var(--panel);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .journey-steps { margin-top: 5px; font-size: 12px; color: var(--text-dim); }
 .journey-steps summary { cursor: pointer; font-variant-numeric: tabular-nums; }
 .journey-steps summary:hover { color: var(--text); }
