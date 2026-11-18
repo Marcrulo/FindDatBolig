@@ -21,6 +21,10 @@ from .config import MUNICIPALITIES
 API = "https://api.boligsiden.dk/search/cases"
 PAGE_SIZE = 500
 USER_AGENT = "FindDatBolig/0.1 (personal, non-commercial)"
+# Boligsiden's "go to the agent" link, which forwards to the agent's own page.
+# The search API stopped carrying caseUrl in November 2026, so this is how a
+# home reaches its agent now.
+AGENT_REDIRECT = "https://www.boligsiden.dk/viderestilling/{}"
 
 
 def _get(obj: Any, *path: str, default: Any = None) -> Any:
@@ -65,6 +69,10 @@ def _registered(case: dict, name: str) -> int | None:
     return int(any((b.get("buildingName") or "") == name for b in buildings))
 
 
+def _agent_redirect(case_id: str | None) -> str | None:
+    return AGENT_REDIRECT.format(case_id) if case_id else None
+
+
 def flatten(case: dict) -> dict:
     """Turn one Boligsiden case into a flat row matching the listings table."""
     addr = case.get("address") or {}
@@ -75,7 +83,7 @@ def flatten(case: dict) -> dict:
     return {
         "case_id": case.get("caseID"),
         "slug": case.get("slug"),
-        "case_url": case.get("caseUrl"),
+        "case_url": case.get("caseUrl") or _agent_redirect(case.get("caseID")),
         "address": full_address or None,
         "road_name": road,
         "house_number": number,

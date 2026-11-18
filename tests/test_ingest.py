@@ -27,6 +27,22 @@ def test_flatten_survives_a_case_with_nothing_in_it():
     assert row["has_balcony"] == 0
 
 
+def test_the_agent_link_is_the_agents_own_when_boligsiden_gives_one(sample_case):
+    assert flatten(sample_case)["case_url"] == sample_case["caseUrl"]
+
+
+def test_without_one_the_agent_link_goes_through_boligsidens_redirect(sample_case):
+    del sample_case["caseUrl"]
+
+    assert flatten(sample_case)["case_url"] == (
+        f"https://www.boligsiden.dk/viderestilling/{sample_case['caseID']}"
+    )
+
+
+def test_a_case_with_no_id_has_no_agent_link():
+    assert flatten({})["case_url"] is None
+
+
 def _with_buildings(case, *names):
     case.setdefault("address", {})["buildings"] = [
         {"buildingName": n, "totalArea": 20} for n in names
