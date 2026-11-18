@@ -124,6 +124,8 @@ const MAX_TILE_ZOOM = 16;
 
 const map = L.map("map", { zoomControl: false, maxZoom: MAX_ZOOM })
   .setView([55.70, 12.45], 11);
+// No "Leaflet" badge; only the credits the tiles' terms require are left.
+map.attributionControl.setPrefix(false);
 L.control.zoom({ position: "bottomright" }).addTo(map);
 // Distances on this map are the point of it, so it says how long a kilometre is.
 L.control.scale({ position: "bottomleft", imperial: false, maxWidth: 140 }).addTo(map);
@@ -137,7 +139,7 @@ map.getPane("wash").style.zIndex = 350;
 // screen. Esri's grey canvas needs no API key; CARTO's tiles now do.
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas";
 L.tileLayer(`${ESRI}/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
-  attribution: "Esri, HERE, Garmin &copy; OpenStreetMap | transit: Rejseplanen | listings: Boligsiden | noise: Milj\u00f8styrelsen | flood: SDFI | routes: FOSSGIS",
+  attribution: "Esri &copy; OpenStreetMap",
   maxZoom: MAX_ZOOM,
   maxNativeZoom: MAX_TILE_ZOOM,
 }).addTo(map);

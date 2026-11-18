@@ -469,10 +469,6 @@ main { position: relative; height: 100vh; }
 }
 .view-toggle select { width: auto; }
 
-/* Lifted clear of the attribution line, which runs along the bottom edge and
-   reaches all the way across on a narrow window. */
-.leaflet-bottom.leaflet-left .leaflet-control-scale { margin-bottom: 26px; }
-
 /* Leaflet's scale bar, in the same dark furniture as the other map controls. */
 .leaflet-control-scale-line {
   background: rgba(23, 29, 38, 0.9);
