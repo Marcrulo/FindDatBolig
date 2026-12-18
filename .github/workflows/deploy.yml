@@ -26,11 +26,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -78,5 +75,17 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+
+  # A job of its own, not a step after the upload: deploy-pages looks the
+  # artifact up once, and straight after the upload the API sometimes does not
+  # list it yet ("No artifacts named github-pages were found"). Waiting for the
+  # build job to finish closes that race, as in GitHub's own Pages template.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - uses: actions/deploy-pages@v5
         id: deployment
