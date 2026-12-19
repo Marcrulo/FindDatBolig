@@ -224,6 +224,55 @@ as does the close button, or `Escape`.
 
 Keyboard: `/` jumps to the search box, `Escape` closes whatever is open.
 
+## Sales material
+
+`uv run fdb material <home>` downloads a home's sales material
+(salgsopstilling, tilstandsrapport, energimærke and so on) as PDFs. `<home>` is
+a listing URL, an EDC case number, or - for a home already scraped - its case
+id or a scrap of its address:
+
+```
+uv run fdb material "Åløkkevej 25"     # match a home in the database
+uv run fdb material 27204883           # or an EDC case number
+uv run fdb material "https://www.danbolig.dk?propertyid=1170000936&brokerid=117"
+```
+
+The PDFs land in `material/`, one per document the listing has, named after the
+home so several can share one directory. `--out` picks another directory and
+`--type NAME` keeps only documents whose name matches (e.g. `--type salgsop`).
+
+Each agent serves its documents differently, so each is a small provider in
+[`material.py`](src/finddatbolig/material.py), matched by the listing's domain.
+Four can be fetched straight, without a form or being contacted:
+
+| Agent | How |
+|-------|-----|
+| **EDC** | one open endpoint keyed by a `caseGuid` in the page - see `EDC-material.md` |
+| **danbolig** | public document links printed into the page (mindworking platform) |
+| **LokalBolig** | the same, as a documents array in the page (mindworking platform) |
+| **RealMæglerne** | a public document link embedded in the page (realequity platform) |
+
+The other three of the seven big chains - **home**, **Estate** and **Nybolig** -
+only release the salgsopstilling after a form or a login, and do not put the
+link in the page. For those the command says so and points at the listing,
+rather than handing the agent the contact details you were avoiding. They are
+on the same mindworking platform as danbolig, though, and their document
+endpoint is public - so the only thing in the way is the document GUID, which
+they keep behind the gate.
+
+You can also hand `material` a **document link directly** - a mindworking
+`…/Public/Documents/<guid>`, a realequity blob, or an EDC file stream. These
+endpoints are public, so a link copied out of a listing, out of home's email,
+or out of Estate's logged-in popup downloads with no form, saved under the
+filename the server gives it:
+
+```
+uv run fdb material "https://home.mindworking.eu/api/Public/Documents/<guid>"
+```
+
+Adding an agent is a `_resolve` function returning documents and one line in
+`PROVIDERS`.
+
 ## Favorites
 
 On a whitelisted device, a home's panel has a star next to its close button,

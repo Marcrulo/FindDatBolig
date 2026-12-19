@@ -7,7 +7,7 @@ import datetime as dt
 import sys
 from pathlib import Path
 
-from . import build, commute, distances, flood, geo, ingest, noise
+from . import build, commute, distances, flood, geo, ingest, material, noise
 from .config import DATA_DIR, MUNICIPALITIES
 from .db import connect
 
@@ -101,6 +101,69 @@ def cmd_buildings(args) -> int:
     conn = connect()
     print(f"{ingest.backfill_buildings(conn)} listings updated")
     conn.close()
+    return 0
+
+
+def _home_for_material(conn, target: str):
+    """Find the home `target` names in the database, for its agent link.
+
+    `target` is a case id or a scrap of address. Returns the matching row, or
+    prints why it could not and returns None: nothing matched, or an address
+    that matched several homes without an exact case id to settle it.
+    """
+    matches = conn.execute(
+        "SELECT case_id, address, city, realtor_chain, case_url FROM listings "
+        "WHERE case_id = ? OR address LIKE ? ORDER BY address, city LIMIT 11",
+        (target, f"%{target}%"),
+    ).fetchall()
+    exact = [r for r in matches if r["case_id"] == target]
+    if exact:
+        return exact[0]
+    if not matches:
+        print(f"fdb material: no home matching {target!r}", file=sys.stderr)
+        return None
+    if len(matches) == 1:
+        return matches[0]
+    print(f"fdb material: {target!r} matches several homes - narrow it down:",
+          file=sys.stderr)
+    for r in matches[:10]:
+        print(f"    {r['address']}, {r['city']}  ({r['case_id']})", file=sys.stderr)
+    return None
+
+
+def cmd_material(args) -> int:
+    target = args.target
+    stem = None
+    # A listing URL or a bare EDC case number is handled directly. Anything
+    # else is taken as a home in the database - a case id or part of an
+    # address - and resolved to the agent link the scraper stored for it.
+    if material.provider_for(target) is None:
+        conn = connect()
+        home = _home_for_material(conn, target)
+        conn.close()
+        if home is None:
+            return 1
+        print(f"{home['address']}, {home['city']} - {home['realtor_chain']}")
+        target = home["case_url"] or ""
+        # A readable filename prefix, so documents from several homes can share
+        # one directory without colliding or being unidentifiable.
+        stem = material.slug(f"{home['address']} {home['city']}")
+
+    try:
+        written = material.fetch(target, args.out, args.type, stem=stem)
+    except material.GatedError as err:
+        print(f"fdb material: {err}", file=sys.stderr)
+        return 2
+    except material.MaterialError as err:
+        print(f"fdb material: {err}", file=sys.stderr)
+        return 1
+
+    if not written:
+        print("no documents on this listing", file=sys.stderr)
+        return 1
+    for path in written:
+        print(f"  {path}")
+    print(f"{len(written)} document(s) -> {args.out}")
     return 0
 
 
@@ -252,6 +315,34 @@ def main(argv: list[str] | None = None) -> int:
              "its size refuses to build, leaving that deployment serving",
     )
     p.set_defaults(func=cmd_build)
+
+    p = sub.add_parser(
+        "material",
+        help="download a home's sales material (salgsopstilling etc.) as PDFs",
+        description="Fetch sales material from EDC, danbolig and RealMæglerne "
+                    "directly. home, Estate, Nybolig and LokalBolig put theirs "
+                    "behind a form or login and are reported as such.",
+    )
+    p.add_argument(
+        "target",
+        help="a listing URL (edc.dk, danbolig.dk, realmaeglerne.dk, ...), an "
+             "EDC case number, or - for a home in the database - its case id "
+             "or part of its address",
+    )
+    p.add_argument(
+        "--out",
+        type=Path,
+        default=Path("material"),
+        help="directory to write the PDFs into (default: material/)",
+    )
+    p.add_argument(
+        "--type",
+        action="append",
+        metavar="NAME",
+        help="only documents whose name contains NAME (case-insensitive); "
+             "repeatable. EDC names: " + ", ".join(material.EDC_DOCUMENT_TYPES),
+    )
+    p.set_defaults(func=cmd_material)
 
     p = sub.add_parser("serve", help="preview the built site")
     p.add_argument("--host", default="127.0.0.1")
