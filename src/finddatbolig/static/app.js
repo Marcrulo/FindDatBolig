@@ -161,11 +161,13 @@ const houses = L.markerClusterGroup({
   showCoverageOnHover: false,
   iconCreateFunction(cluster) {
     const n = cluster.getChildCount();
+    // Green when any home inside it, however deeply nested, is new.
+    const fresh = cluster.getAllChildMarkers().some(m => m.fresh);
     // Grow the disc with the count, but slowly - a cluster of 900 should not
     // swallow the map.
     const size = n < 10 ? 32 : n < 100 ? 38 : n < 1000 ? 46 : 54;
     return L.divIcon({
-      html: `<div class="cluster-disc" style="width:${size}px;height:${size}px">${n}</div>`,
+      html: `<div class="cluster-disc${fresh ? " new" : ""}" style="width:${size}px;height:${size}px">${n}</div>`,
       className: "cluster",
       iconSize: L.point(size, size),
     });
@@ -864,9 +866,16 @@ const HOUSE_SVG =
   `<svg class="house-pin" viewBox="0 0 16 16" width="17" height="17" aria-hidden="true">` +
   `<path d="M8 1.2 15 7v.9h-1.9V15H2.9V7.9H1V7z"/></svg>`;
 
-function pinIcon(favorite = false) {
+/* New: on the market for two days or fewer. */
+const NEW_DAYS = 2;
+const isNew = l => {
+  const d = asNumber(l.days_on_market);
+  return d !== null && d <= NEW_DAYS;
+};
+
+function pinIcon(favorite = false, fresh = false) {
   return L.divIcon({
-    className: favorite ? "house-marker favorite" : "house-marker",
+    className: "house-marker" + (favorite ? " favorite" : "") + (fresh ? " new" : ""),
     html: HOUSE_SVG,
     iconSize: [17, 17],
     iconAnchor: [8, 15],
@@ -879,7 +888,7 @@ const favoriteIds = () => new Set((state.favorites || []).map(f => f.case_id));
 // Starred homes sit on top of their neighbours, so a pile of pins cannot bury one.
 function paintMarker(m, favorite) {
   m.favorite = favorite;
-  m.setIcon(pinIcon(favorite));
+  m.setIcon(pinIcon(favorite, m.fresh));
   m.setZIndexOffset(favorite ? 1000 : 0);
 }
 
@@ -899,7 +908,9 @@ function drawHouses() {
   state.markers = new Map();
   const ids = favoriteIds();
   const markers = state.listings.map(l => {
-    const m = L.marker([l.lat, l.lon], { icon: pinIcon() });
+    const fresh = isNew(l);
+    const m = L.marker([l.lat, l.lon], { icon: pinIcon(false, fresh) });
+    m.fresh = fresh;
     if (ids.has(l.case_id)) paintMarker(m, true);
     else m.favorite = false;
     m.bindPopup(() => popupHtml(l), { closeButton: false });
@@ -1487,6 +1498,15 @@ function closeDetail() {
 
 const detail = document.getElementById("detail");
 
+/* The walk to the nearest rail station of any kind - S-train, Metro, Letbane
+   or regional - since buses are not what decides whether a place is
+   connected. Null when no system was measured. */
+function nearestRailM(l) {
+  const ds = [l.dist_s_train_m, l.dist_metro_m, l.dist_letbane_m, l.dist_regional_m]
+    .map(asNumber).filter(d => d !== null);
+  return ds.length ? Math.min(...ds) : null;
+}
+
 /* How far away a station stops being worth naming. Past this it is not a
    station you would use from this house, and printing four of them says the
    home is well connected when it is not. */
@@ -1903,7 +1923,7 @@ function showDetail(caseId) {
       </div>
     </div>
     <div class="detail-body">
-      <p class="detail-price">${kr(l.price)}</p>
+      <p class="detail-price">${kr(l.price)}${isNew(l) ? `<span class="new-tag">New</span>` : ""}</p>
       <p class="detail-addr">${esc(l.address || "")}, ${esc(l.zip_code || "")} ${esc(l.city || "")}
         &middot; <span class="addr-type">${esc(TYPE_NAMES[l.address_type] || l.address_type || "")}${
         l.energy_label ? ` ${energyLabel(l.energy_label)}` : ""}</span></p>
@@ -1921,7 +1941,7 @@ function showDetail(caseId) {
           <div><dt>Days listed</dt><dd>${num(l.days_on_market)}</dd></div>
           <div><dt>Price change</dt><dd>${esc(l.price_change_pct ? l.price_change_pct + " %" : "None")}</dd></div>
         </div>
-        <div><dt>To nearest ghetto</dt><dd>${l.dist_ghetto_m < 0 ? "Inside" : metres(l.dist_ghetto_m)}</dd></div>
+        <div><dt>Distance to transport</dt><dd title="Nearest S-train, Metro, Letbane or regional train station; buses not counted">${metres(nearestRailM(l))}</dd></div>
         <div><dt>To motorway</dt><dd>${metres(l.dist_motorway_m)}</dd></div>
         <div><dt>Traffic noise</dt><dd title="dB Lden from the 2022 national mapping: road, rail and Metro/Letbane, whichever is loudest here">${noiseLabel(l.noise_db)}</dd></div>
       </dl>

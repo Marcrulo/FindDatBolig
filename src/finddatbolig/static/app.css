@@ -616,6 +616,18 @@ tbody tr:hover { background: var(--panel-2); }
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
+.new-tag {
+  display: inline-block;
+  margin-left: 10px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #2fb24c;
+  color: #062b10;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  vertical-align: 6px;
+}
 .detail-addr { margin: 2px 0 14px; color: var(--text-dim); font-size: 13.5px; }
 /* The energy label follows the home type on the address line: what the home
    is, and how much it costs to heat, read together. No label, no chip. */
@@ -888,6 +900,8 @@ tbody tr:hover { background: var(--panel-2); }
   paint-order: stroke;
   filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.45));
 }
+/* New (two days or fewer on the market): green. A star still wins. */
+.house-marker.new .house-pin { fill: #2fb24c; }
 /* Starred: amber, the one warm colour among the markers. */
 .house-marker.favorite .house-pin { fill: #f5a300; }
 
@@ -1213,6 +1227,13 @@ body.commuting .cluster-disc { opacity: 0.3; }
   font-weight: 700;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
+}
+
+/* A cluster holding at least one new home. */
+.cluster-disc.new {
+  background: rgba(47, 178, 76, 0.92);
+  box-shadow: 0 0 0 4px rgba(47, 178, 76, 0.25);
+  color: #062b10;
 }
 
 /* ---------- the table view owns the screen ---------- */
