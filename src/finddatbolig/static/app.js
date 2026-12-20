@@ -2451,7 +2451,6 @@ function renderFavoritesList() {
       <div>
         <p class="fav-price">${kr(f.price)}</p>
         <p class="fav-addr">${esc(f.address || "")}, ${esc(f.zip_code || "")} ${esc(f.city || "")}</p>
-        <p class="fav-addr">${num(f.housing_area)} m² &middot; ${num(f.rooms)} rooms</p>
         <div class="fav-material material-links">${materialLinks(f.case_id)}</div>
         <div class="fav-actions">
           ${f.case_url ? `<a href="${esc(f.case_url)}" target="_blank" rel="noopener">Open at the agent</a>` : ""}
