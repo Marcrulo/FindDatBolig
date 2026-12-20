@@ -45,6 +45,7 @@ from __future__ import annotations
 import html
 import os
 import re
+from datetime import date
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, NamedTuple
@@ -327,6 +328,86 @@ def classify(pdf: bytes) -> str | None:
     except Exception:  # a damaged or unusual PDF is "unknown", not a crash
         return None
     return None
+
+
+_MONTHS = ("januar", "februar", "marts", "april", "maj", "juni", "juli",
+           "august", "september", "oktober", "november", "december")
+_WORD_DATE = r"(\d{1,2})\.\s*(" + "|".join(_MONTHS) + r")\s+(\d{4})"
+_NUM_DATE = r"(\d{1,2})[./-](\d{1,2})[./-](\d{4})"
+# The date that makes a report the one it is: an energy label's start of
+# validity, else the first date on page 1 (a report's inspection date).
+_VALID_FROM_RE = re.compile(r"gyldig fra (?:den )?" + _WORD_DATE)
+_DATE_RES = (re.compile(_WORD_DATE), re.compile(_NUM_DATE))
+# An address on page 1 is the line above "<postcode> <town>".
+_POSTCODE_LINE_RE = re.compile(r"^\d{4} [A-ZÆØÅ]")
+_STREET_LINE_RE = re.compile(r"^[A-ZÆØÅ][\w .'-]* \d+[A-Za-z]?\b[\w ,.-]*$")
+
+
+def _iso(m: re.Match) -> str | None:
+    day, month, year = m.groups()
+    month = _MONTHS.index(month) + 1 if month in _MONTHS else int(month)
+    try:
+        return date(int(year), month, int(day)).isoformat()
+    except ValueError:
+        return None
+
+
+def describe(pdf: bytes) -> dict:
+    """What tells one copy of a document from another, read from page 1:
+    `{"address": "Klintemarken 10A" or None, "date": "2020-07-27" or None}`.
+    Empty values if the PDF cannot be read."""
+    facts = {"address": None, "date": None}
+    try:
+        from pypdf import PdfReader
+        import io
+
+        text = PdfReader(io.BytesIO(pdf)).pages[0].extract_text() or ""
+    except Exception:
+        return facts
+    lines = [line.strip() for line in text.splitlines()]
+    for above, line in zip(lines, lines[1:]):
+        if _POSTCODE_LINE_RE.match(line) and _STREET_LINE_RE.match(above):
+            facts["address"] = above.split(",")[0].strip()
+            break
+    low = " ".join(text.split()).lower()
+    m = _VALID_FROM_RE.search(low)
+    candidates = [m] if m else [r.search(low) for r in _DATE_RES]
+    for m in candidates:
+        if m and _iso(m):
+            facts["date"] = _iso(m)
+            break
+    return facts
+
+
+def _distinguish(documents: list[dict], facts: list[dict]) -> list[dict]:
+    """The documents, each kind that comes more than once given a `detail`
+    that tells its copies apart - the address where they differ, the year
+    (or the date, within one year) - and listed newest first."""
+    out = [dict(d) for d in documents]
+    by_kind: dict[str, list[int]] = {}
+    for i, d in enumerate(out):
+        if d["kind"]:
+            by_kind.setdefault(d["kind"], []).append(i)
+    order = list(range(len(out)))
+    for kind, idx in by_kind.items():
+        if len(idx) < 2:
+            continue
+        addresses = {facts[i]["address"] for i in idx}
+        dates = [facts[i]["date"] for i in idx]
+        years = {d[:4] for d in dates if d}
+        for n, i in enumerate(idx, 1):
+            parts = []
+            if len(addresses) > 1 and facts[i]["address"]:
+                parts.append(facts[i]["address"])
+            when = facts[i]["date"]
+            if when and len(set(dates)) > 1:
+                parts.append(when[:4] if len(years) == len(idx) else when)
+            out[i]["detail"] = ", ".join(parts) or f"nr. {n}"
+        # Newest first, in the places the kind already had.
+        newest = sorted(idx, key=lambda i: facts[i]["date"] or "", reverse=True)
+        for slot, i in zip(idx, newest):
+            order[slot] = i
+    return [out[i] for i in order]
 
 
 # --------------------------------------------------------------------------
@@ -638,6 +719,9 @@ class Downloaded(NamedTuple):
     server_name: str | None
     kind: str | None
 
+    def facts(self) -> dict:
+        return describe(self.data)
+
 
 def _provider(target: str) -> Provider:
     provider = provider_for(target)
@@ -665,7 +749,9 @@ def links(target: str, client: httpx.Client | None = None) -> dict:
 
     `{"documents": [{"kind", "name", "url"}, ...], "overlay": url or None}`.
     The document links are the agents' own public ones, each with the kind
-    its PDF turned out to be (None if unknown) and the agent's label. Estate
+    its PDF turned out to be (None if unknown) and the agent's label; a kind
+    that comes more than once has a `detail` on each copy that tells them
+    apart (see `_distinguish`), newest first. Estate
     and Nybolig list theirs only to a logged-in user, so for them there are
     no documents but `overlay`: the address of that list, for the user's own
     browser to open with its own login. It takes one anonymous request and no
@@ -680,11 +766,10 @@ def links(target: str, client: httpx.Client | None = None) -> dict:
     try:
         if provider.overlay is not None:
             return {"documents": [], "overlay": provider.overlay(client, target)}
+        got = list(_downloaded(client, provider, target))
+        documents = [{"kind": d.kind, "name": d.doc.name, "url": d.doc.url} for d in got]
         return {
-            "documents": [
-                {"kind": d.kind, "name": d.doc.name, "url": d.doc.url}
-                for d in _downloaded(client, provider, target)
-            ],
+            "documents": _distinguish(documents, [d.facts() for d in got]),
             "overlay": None,
         }
     finally:

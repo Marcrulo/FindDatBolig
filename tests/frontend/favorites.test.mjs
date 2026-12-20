@@ -498,6 +498,21 @@ const tests = {
     assert.ok(!html.includes("<img src=x"), "unescaped markup");
   },
 
+  async "copies of one document show what tells them apart, escaped"() {
+    const material = { a: { overlay: null, documents: [
+      { kind: "energimaerke", name: "E", url: "https://x.mindworking.eu/1", detail: "Vej 10B, 2026" },
+      { kind: "energimaerke", name: "E", url: "https://x.mindworking.eu/2", detail: "<b>10A</b>, 2020" },
+    ] } };
+    const hub = fakeGitHub({ gists: [gistWith([star("a")], "g1", material)] });
+    const { app } = boot({ hub, storage: whitelisted() });
+    await app.startFavorites();
+    app.showDetail("a");
+    const html = String(dom("detail").innerHTML);
+    assert.ok(html.indexOf("Vej 10B, 2026") < html.indexOf("2020"), "order changed");
+    assert.match(html, /Energimærke <span class="material-detail">\(Vej 10B, 2026\)/);
+    assert.ok(!html.includes("<b>10A"), "unescaped markup");
+  },
+
   async "a favorite without links shows why, escaped"() {
     const material = { a: { overlay: null, documents: [],
       reason: 'home only sends it by email <img src=x onerror="alert(1)">' } };

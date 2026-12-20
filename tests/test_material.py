@@ -485,3 +485,42 @@ def test_the_cookies_may_live_in_a_file(tmp_path, monkeypatch):
     path.write_text("a=1; b=2\n")
     monkeypatch.setenv("FDB_NYBOLIG_COOKIE", str(path))
     assert material.session_cookie("FDB_NYBOLIG_COOKIE") == "a=1; b=2"
+
+
+# --- telling copies of one document apart ---------------------------------------
+
+def _label(address, valid_from):
+    return _pdf("ENERGIMÆRKNINGSRAPPORT\n" + address + "\n2860 Søborg\n"
+                f"Gyldig fra {valid_from} til den 1. januar 2040")
+
+
+def test_describe_reads_the_address_and_the_start_of_validity():
+    facts = material.describe(_label("Klintemarken 10A", "27. juli 2020"))
+    assert facts == {"address": "Klintemarken 10A", "date": "2020-07-27"}
+
+
+def test_describe_of_a_broken_pdf_is_empty():
+    assert material.describe(b"not a pdf") == {"address": None, "date": None}
+
+
+def test_repeated_documents_are_told_apart_newest_first():
+    pdfs = [_label("Klintemarken 10B", "14. april 2023"),
+            _label("Klintemarken 10A", "27. juli 2020"),
+            _label("Klintemarken 10B", "19. oktober 2026")]
+    docs = [{"kind": "salgsopstilling", "name": "S", "url": "s"}] + [
+        {"kind": "energimaerke", "name": "Energimærke", "url": str(i)} for i in range(3)]
+    facts = [{"address": None, "date": None}] + [material.describe(p) for p in pdfs]
+    got = material._distinguish(docs, facts)
+    assert "detail" not in got[0], "a single document needs no detail"
+    assert [(d["url"], d["detail"]) for d in got[1:]] == [
+        ("2", "Klintemarken 10B, 2026"),
+        ("0", "Klintemarken 10B, 2023"),
+        ("1", "Klintemarken 10A, 2020"),
+    ]
+
+
+def test_copies_with_nothing_to_tell_them_apart_are_numbered():
+    docs = [{"kind": "energimaerke", "name": "E", "url": str(i)} for i in range(2)]
+    none = {"address": None, "date": None}
+    got = material._distinguish(docs, [none, none])
+    assert [d["detail"] for d in got] == ["nr. 1", "nr. 2"]

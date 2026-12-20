@@ -861,6 +861,7 @@ tbody tr:hover { background: var(--panel-2); }
 }
 .material-link:hover { border-color: var(--accent); color: var(--accent); }
 .material-note, .material-none { color: var(--text-dim); font-size: 12px; margin: 0; }
+.material-detail { color: var(--text-dim); font-weight: normal; }
 .fav-material { margin-top: 6px; }
 .fav-material:empty { display: none; }
 .fav-remove {

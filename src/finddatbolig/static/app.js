@@ -2305,7 +2305,8 @@ const kindRank = d => {
 const webUrl = u => (/^https:\/\//i.test(String(u || "")) ? String(u) : null);
 
 /* A favorite's material as links: the salgsopstilling first, each named by
-   what the PDF turned out to be. Estate and Nybolig show theirs only to a
+   what the PDF turned out to be, and a document that comes more than once by
+   what tells its copies apart (the workflow lists those newest first). Estate and Nybolig show theirs only to a
    logged-in user, so for those it is one link to that list, which the
    browser opens with its own login. */
 function materialLinks(caseId) {
@@ -2330,7 +2331,8 @@ function materialLinks(caseId) {
     .sort((a, b) => kindRank(a) - kindRank(b) || a.i - b.i)
     .filter(d => webUrl(d.url))
     .map(d => `<a class="material-link" href="${esc(webUrl(d.url))}" target="_blank"
-      rel="noopener">${esc(KIND_NAMES[d.kind] || d.name || "Dokument")}</a>`)
+      rel="noopener">${esc(KIND_NAMES[d.kind] || d.name || "Dokument")}${d.detail
+        ? ` <span class="material-detail">(${esc(d.detail)})</span>` : ""}</a>`)
     .join("");
 }
 
