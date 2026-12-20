@@ -7,7 +7,8 @@ shows on the home. A separate file, so this never rewrites the list the site
 is editing, and the site never rewrites what this found.
 
 Only favorites without links are looked up: a home that has them is never
-asked about again. One that came back empty - an agent that gates its material,
+asked about again - unless classify has since learned to name a document it
+could not (see `outdated`). One that came back empty - an agent that gates its material,
 a listing with none published yet, a page that failed - gets a reason instead,
 for the site to show, and is tried again next time. Unstarred homes drop out
 of the file.
@@ -114,10 +115,19 @@ def has_links(entry: dict | None) -> bool:
     return bool(entry and (entry.get("documents") or entry.get("overlay")))
 
 
+def outdated(entry: dict | None) -> bool:
+    """Links with a document an older classify could not name, which the
+    current one may: worth one more look, after which the entry carries the
+    current version and is left alone."""
+    return bool(entry) and any(not d.get("kind") for d in entry.get("documents") or []) \
+        and (entry.get("classifier") or 1) < material.CLASSIFIER_VERSION
+
+
 def missing(favorites: list[dict], found: dict) -> list[dict]:
-    """The favorites that have no links yet, newest star last."""
-    return [f for f in favorites
-            if f.get("case_id") and not has_links(found.get(f["case_id"]))]
+    """The favorites that have no links yet, or unnamed documents from an
+    older classify, newest star last."""
+    return [f for f in favorites if f.get("case_id")
+            and (not has_links(found.get(f["case_id"])) or outdated(found.get(f["case_id"])))]
 
 
 SUPPORTED = "EDC, danbolig, RealMæglerne, LokalBolig, Nybolig and Estate"
@@ -195,6 +205,10 @@ def update(
                 }
                 kinds = [d["kind"] or d["name"] for d in got["documents"]]
                 log(f"  {where}: " + (", ".join(kinds) if kinds else "overlay link"))
+                continue
+            if has_links(found.get(fav["case_id"])):
+                # A second look at links that came to nothing keeps the links.
+                log(f"  {where}: kept its links, the new look failed - {err or 'no documents'}")
                 continue
             why = reason(url, err)
             log(f"  {where}: none, will try again next time - {why}"

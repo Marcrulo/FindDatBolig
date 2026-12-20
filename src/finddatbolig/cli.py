@@ -367,7 +367,8 @@ def main(argv: list[str] | None = None) -> int:
         help="only documents whose kind or label contains NAME "
              "(case-insensitive); repeatable. Kinds: salgsopstilling, "
              "tilstandsrapport, visuel-tilstandsrapport, "
-             "elinstallationsrapport, energimaerke",
+             "elinstallationsrapport, visuel-elinstallationsrapport, "
+             "energimaerke, praesentation",
     )
     p.set_defaults(func=cmd_material)
 

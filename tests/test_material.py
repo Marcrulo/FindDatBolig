@@ -524,3 +524,18 @@ def test_copies_with_nothing_to_tell_them_apart_are_numbered():
     none = {"address": None, "date": None}
     got = material._distinguish(docs, [none, none])
     assert [d["detail"] for d in got] == ["nr. 1", "nr. 2"]
+
+
+def test_a_spaced_visuel_elinstallations_rapport_is_named():
+    pdf = _pdf("Dit produkt er klar\nVisuel Elinstallations Rapport for\nPlatanhaven 80,")
+    assert material.classify(pdf) == "visuel-elinstallationsrapport"
+
+
+def test_a_plain_elinstallations_rapport_is_still_the_report():
+    assert material.classify(_pdf("EL-INSTALLATIONS RAPPORT\nVej 1")) == "elinstallationsrapport"
+
+
+def test_the_agents_brochure_is_a_praesentation():
+    pdf = _pdf("Charmerende enderækkehus\nEDC Allerød | Vi glæder os til at præsentere dig for:\n"
+               "SJÆLSØPARKEN 46")
+    assert material.classify(pdf) == "praesentation"

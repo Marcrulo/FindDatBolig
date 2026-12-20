@@ -2293,7 +2293,9 @@ const KIND_NAMES = {
   tilstandsrapport: "Tilstandsrapport",
   "visuel-tilstandsrapport": "Visuel tilstandsrapport",
   elinstallationsrapport: "Elinstallationsrapport",
+  "visuel-elinstallationsrapport": "Visuel elinstallationsrapport",
   energimaerke: "Energimærke",
+  praesentation: "Boligpræsentation",
 };
 const KIND_ORDER = Object.keys(KIND_NAMES);
 const kindRank = d => {

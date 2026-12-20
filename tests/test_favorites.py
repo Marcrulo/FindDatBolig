@@ -240,3 +240,37 @@ def test_without_the_live_listings_the_favorites_own_link_is_used(github):
     asked = []
     run(lambda url: asked.append(url) or DOCS)
     assert asked == ["https://www.edc.dk/sag/?sagsnr=1"]
+
+
+# --- a second look when classify has learned more --------------------------------
+
+UNNAMED = {"documents": [{"kind": None, "name": "dokument", "url": "https://x.mindworking.eu/9"}],
+           "overlay": None, "checked_at": "x"}
+
+
+def test_unnamed_documents_from_an_older_classify_are_looked_up_once_more(github):
+    hub = github([star("1")], found={"1": UNNAMED})
+    run(lambda url: {**DOCS, "classifier": material.CLASSIFIER_VERSION})
+    saved = hub.material()["1"]
+    assert saved["documents"] == DOCS["documents"]
+    # Named by the current classify, or not: it is not asked about again.
+    again = []
+    run(lambda url: again.append(url) or DOCS)
+    assert again == []
+
+
+def test_unnamed_documents_from_the_current_classify_are_left_alone(github):
+    hub = github([star("1")], found={"1": {**UNNAMED, "classifier": material.CLASSIFIER_VERSION}})
+    asked = []
+    run(lambda url: asked.append(url) or DOCS)
+    assert asked == [] and hub.patches == []
+
+
+def test_a_second_look_that_fails_keeps_the_links(github):
+    hub = github([star("1")], found={"1": UNNAMED})
+
+    def lookup(url):
+        raise material.MaterialError("page moved")
+
+    run(lookup)
+    assert hub.patches == []

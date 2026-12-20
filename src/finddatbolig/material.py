@@ -279,13 +279,22 @@ def _plain(text: str) -> str:
 # A report names itself in its title, the first words of page 1. Only there:
 # a tilstandsrapport mentions the elinstallationsrapport in its body, and a
 # salgsopstilling mentions every report. More specific titles come first.
-_TITLES = (
-    ("visuel tilstandsrapport", "visuel-tilstandsrapport"),
-    ("elinstallationsrapport", "elinstallationsrapport"),
-    ("tilstandsrapport", "tilstandsrapport"),
-    ("energimærkningsrapport", "energimaerke"),
-)
+# Spaced or hyphenated spellings occur too: TÜV SÜD titles its report
+# "Visuel Elinstallations Rapport".
+_TITLES = tuple((re.compile(pattern), kind) for pattern, kind in (
+    (r"visuel tilstands ?rapport", "visuel-tilstandsrapport"),
+    (r"visuel el-?installations ?rapport|visuel el-rapport", "visuel-elinstallationsrapport"),
+    (r"el-?installations ?rapport", "elinstallationsrapport"),
+    (r"tilstands ?rapport", "tilstandsrapport"),
+    (r"energimærknings ?rapport", "energimaerke"),
+))
 _TITLE_SPAN = 80  # characters of page 1 that count as the title
+# The agent's brochure for the home, which has no title of its own: EDC's
+# says on page 1 that it is presenting the home.
+_PRAESENTATION_MARKS = ("vi glæder os til at præsentere dig for",)
+# Raised whenever classify learns a new kind or spelling: a favorite saved
+# with unnamed documents by an older version is then looked up once more.
+CLASSIFIER_VERSION = 2
 # Every agent's salgsopstilling is the standard form from Dansk Ejendomsmæglerforening
 # and says so - not on page 1, so it is searched page by page.
 _SALGSOPSTILLING_MARK = "formularens standardtekst"
@@ -294,7 +303,8 @@ _SALGSOPSTILLING_MARK = "formularens standardtekst"
 def classify(pdf: bytes) -> str | None:
     """The kind of sales document `pdf` is, read from its text - one of
     salgsopstilling, tilstandsrapport, visuel-tilstandsrapport,
-    elinstallationsrapport or energimaerke - or None if it is none of those,
+    elinstallationsrapport, visuel-elinstallationsrapport, energimaerke or
+    praesentation (the agent's brochure) - or None if it is none of those,
     is not a readable PDF, or pypdf is not installed.
 
     Only as much is read as it takes: page 1 for a report's title, then
@@ -317,9 +327,11 @@ def classify(pdf: bytes) -> str | None:
             return None
         first = _plain(pages[0].extract_text() or "")
         title = first[:_TITLE_SPAN]
-        for words, kind in _TITLES:
-            if words in title:
+        for pattern, kind in _TITLES:
+            if pattern.search(title):
                 return kind
+        if any(mark in first for mark in _PRAESENTATION_MARKS):
+            return "praesentation"
         if _SALGSOPSTILLING_MARK in first:
             return "salgsopstilling"
         for page in list(pages)[1:]:
@@ -771,6 +783,7 @@ def links(target: str, client: httpx.Client | None = None) -> dict:
         return {
             "documents": _distinguish(documents, [d.facts() for d in got]),
             "overlay": None,
+            "classifier": CLASSIFIER_VERSION,
         }
     finally:
         if owns_client:
