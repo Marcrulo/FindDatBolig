@@ -67,7 +67,7 @@ function typeCovers(value) {
 const TYPE_NAMES = {
   villa: "House",
   condo: "Apartment",
-  "terraced house": "Terraced",
+  "terraced house": "Townhouse",
   "villa apartment": "Villa flat",
   cooperative: "Co-op",
   farm: "Farm",
