@@ -290,12 +290,16 @@ _TITLES = tuple((re.compile(pattern), kind) for pattern, kind in (
 ))
 _TITLE_SPAN = 80  # characters of page 1 that count as the title
 # The agent's brochure for the home, which has no title of its own. EDC's
-# comes in more than one layout; each says on page 1 where to see the home,
-# and one that it is presenting it.
-_PRAESENTATION_MARKS = ("se boligen på edc.dk", "vi glæder os til at præsentere dig for")
+# comes in several layouts: page 1 opens "<address> - Sagsnr.: <number>", or
+# says it is presenting the home and where to see it. Only tried once a
+# PDF has proved to be no salgsopstilling, which may open the same way.
+_PRAESENTATION_RES = (
+    re.compile(r"^[^.]{0,80} - sagsnr\.?: ?\d+"),
+    re.compile(r"se boligen på edc\.dk|vi glæder os til at præsentere dig for"),
+)
 # Raised whenever classify learns a new kind or spelling: a favorite saved
 # with unnamed documents by an older version is then looked up once more.
-CLASSIFIER_VERSION = 3
+CLASSIFIER_VERSION = 4
 # Every agent's salgsopstilling is the standard form from Dansk Ejendomsmæglerforening
 # and says so - not on page 1, so it is searched page by page.
 _SALGSOPSTILLING_MARK = "formularens standardtekst"
@@ -331,13 +335,13 @@ def classify(pdf: bytes) -> str | None:
         for pattern, kind in _TITLES:
             if pattern.search(title):
                 return kind
-        if any(mark in first for mark in _PRAESENTATION_MARKS):
-            return "praesentation"
         if _SALGSOPSTILLING_MARK in first:
             return "salgsopstilling"
         for page in list(pages)[1:]:
             if _SALGSOPSTILLING_MARK in _plain(page.extract_text() or ""):
                 return "salgsopstilling"
+        if any(r.search(first) for r in _PRAESENTATION_RES):
+            return "praesentation"
     except Exception:  # a damaged or unusual PDF is "unknown", not a crash
         return None
     return None

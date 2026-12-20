@@ -545,3 +545,15 @@ def test_edcs_other_brochure_layout_is_a_praesentation():
     pdf = _pdf("Skyttehusene 87, 2620 Albertslund - Sagsnr.: 25604363\nVelholdt\n"
                "rækkehus med\nskøn\nbeliggenhed\nSe boligen på edc.dk")
     assert material.classify(pdf) == "praesentation"
+
+
+def test_edcs_third_brochure_layout_is_a_praesentation():
+    pdf = _pdf("Havlykkevej 18A, 2730 Herlev - Sagsnr.: 27403047\nBolig med flere muligheder\n"
+               "Mail: 274@edc.dk")
+    assert material.classify(pdf) == "praesentation"
+
+
+def test_a_salgsopstilling_that_opens_like_a_brochure_is_a_salgsopstilling():
+    pdf = _pdf("Havlykkevej 18A, 2730 Herlev - Sagsnr.: 27403047\nSalgsopstilling",
+               "Formularens standardtekst er udarbejdet af Dansk Ejendomsmæglerforening")
+    assert material.classify(pdf) == "salgsopstilling"
