@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from finddatbolig.ingest import backfill_buildings, flatten, seed_history, upsert
+from finddatbolig.ingest import agent_url, backfill_buildings, flatten, seed_history, upsert
 
 
 def test_flatten_pulls_out_the_fields_we_filter_on(sample_case):
@@ -31,12 +31,40 @@ def test_the_agent_link_is_the_agents_own_when_boligsiden_gives_one(sample_case)
     assert flatten(sample_case)["case_url"] == sample_case["caseUrl"]
 
 
-def test_without_one_the_agent_link_goes_through_boligsidens_redirect(sample_case):
+def test_without_one_the_agent_link_is_built_from_the_agents_case_number(sample_case):
+    # The API stopped sending caseUrl; the agent's own case number is still there.
     del sample_case["caseUrl"]
+
+    assert flatten(sample_case)["case_url"] == "https://www.edc.dk/sag/?sagsnr=28904032"
+
+
+def test_an_agent_of_no_known_pattern_goes_through_boligsidens_redirect(sample_case):
+    del sample_case["caseUrl"]
+    sample_case["realtor"]["realtorBranch"]["name"] = "Some Small Agent"
 
     assert flatten(sample_case)["case_url"] == (
         f"https://www.boligsiden.dk/viderestilling/{sample_case['caseID']}"
     )
+
+
+@pytest.mark.parametrize("chain, case_number, url", [
+    ("danbolig", "0630001612063dan", "https://www.danbolig.dk?propertyid=0630001612&brokerid=063"),
+    ("Nybolig", "03850000517260385nyb",
+     "https://www.nybolig.dk/services/redirect/case/N260385/N2603850000517"),
+    ("Nybolig", "31JE2181_270123", "https://www.nybolig.dk/services/redirect/case/N270123/31JE2181"),
+    ("Estate", "01240000532260124est",
+     "https://www.estate.dk/services/redirect/case/N260124/N2601240000532"),
+    ("LokalBolig", "12-X00023263504lok", "https://www.lokalbolig.dk/?sag=12-X0002326"),
+    ("RealMæglerne", "159-8509(159)",
+     "https://www.realmaeglerne.dk/301-redirect/?mgl=R159&sagsnr=159-8509"),
+    ("RealMæglerne", "374502", "https://www.realmaeglerne.dk/301-redirect/?mgl=R374&sagsnr=374502"),
+    ("home", "1120001896112hom", "https://home.dk/sag/1120001896"),
+    ("Nybolig", "not a case number", None),
+    ("Some Small Agent", "123", None),
+])
+def test_each_chains_case_number_rebuilds_its_address(chain, case_number, url):
+    # Pairs as the API sent them while it still had caseUrl.
+    assert agent_url(chain, case_number) == url
 
 
 def test_a_case_with_no_id_has_no_agent_link():

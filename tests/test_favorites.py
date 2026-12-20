@@ -63,8 +63,9 @@ DOCS = {"documents": [{"kind": "salgsopstilling", "name": "Salgsopstilling",
                        "url": "https://x.mindworking.eu/1"}], "overlay": None}
 
 
-def run(lookup, **kwargs):
-    return favorites.update("good", lookup=lookup, pause=0, log=lambda m: None, **kwargs)
+def run(lookup, links_now=dict, **kwargs):
+    return favorites.update("good", lookup=lookup, links_now=links_now, pause=0,
+                            log=lambda m: None, **kwargs)
 
 
 def test_only_favorites_without_links_are_looked_up(github):
@@ -200,3 +201,20 @@ def test_an_open_agent_gives_its_links_named_by_contents():
     assert got["overlay"] is None
     assert [(d["kind"], d["name"]) for d in got["documents"]] == [
         ("energimaerke", "Salgsopstilling"), ("salgsopstilling", "Energimærke")]
+
+
+def test_the_agent_link_comes_from_the_live_listings(github):
+    # Starred while the site linked through Boligsiden's redirect, which
+    # Cloudflare keeps scripts out of; the listings now have the agent's own.
+    github([star("1", url="https://www.boligsiden.dk/viderestilling/abc")])
+    asked = []
+    run(lambda url: asked.append(url) or DOCS,
+        links_now=lambda: {"1": "https://www.edc.dk/sag/?sagsnr=1"})
+    assert asked == ["https://www.edc.dk/sag/?sagsnr=1"]
+
+
+def test_without_the_live_listings_the_favorites_own_link_is_used(github):
+    github([star("1")])
+    asked = []
+    run(lambda url: asked.append(url) or DOCS)
+    assert asked == ["https://www.edc.dk/sag/?sagsnr=1"]

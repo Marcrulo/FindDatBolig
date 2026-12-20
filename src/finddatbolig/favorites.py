@@ -28,6 +28,10 @@ FAVORITES_FILE = "finddatbolig-favorites.json"
 MATERIAL_FILE = "finddatbolig-material.json"
 
 GITHUB_API = "https://api.github.com"
+# The live site's listings: a favorite's own case_url is a copy from the day
+# it was starred, and may be Boligsiden's redirect, which only a browser gets
+# through. The listings carry the agent's own address.
+LISTINGS_URL = "https://marcrulo.github.io/FindDatBolig/data/listings.json"
 # Between two homes, so a run with many new favorites does not hammer an agent
 # that several of them share.
 PAUSE_SECONDS = 2.0
@@ -90,6 +94,21 @@ def _file_json(gh: httpx.Client, gist: dict, name: str, default):
         raise FavoritesError(f"{name} in the Gist is not valid JSON")
 
 
+def current_links(url: str = LISTINGS_URL) -> dict[str, str]:
+    """case_id -> the agent link the live site has for it now; empty if the
+    site cannot be read, so the favorites' own copies are used instead."""
+    try:
+        resp = httpx.get(url, timeout=60, follow_redirects=True)
+        resp.raise_for_status()
+        rows = resp.json()
+    except (httpx.HTTPError, ValueError):
+        return {}
+    if isinstance(rows, dict):
+        rows = rows.get("listings") or []
+    return {r["case_id"]: r["case_url"] for r in rows
+            if isinstance(r, dict) and r.get("case_id") and r.get("case_url")}
+
+
 def missing(favorites: list[dict], found: dict) -> list[dict]:
     """The favorites that have no links yet, newest star last."""
     return [f for f in favorites if f.get("case_id") and f["case_id"] not in found]
@@ -101,6 +120,7 @@ def update(
     dry_run: bool = False,
     pause: float = PAUSE_SECONDS,
     lookup: Callable[[str], dict] = material.links,
+    links_now: Callable[[], dict[str, str]] = current_links,
     log: Callable[[str], None] = print,
 ) -> dict:
     """Look up the sales material of every favorite that has none, and save it.
@@ -120,11 +140,12 @@ def update(
         log(f"{len(favorites)} favorite(s), {len(found)} with links, "
             f"{len(todo)} to look up")
 
+        now = links_now() if todo else {}
         for i, fav in enumerate(todo):
             if i and pause:
                 time.sleep(pause)
             where = f"{fav.get('address') or fav['case_id']}"
-            url = fav.get("case_url")
+            url = now.get(fav["case_id"]) or fav.get("case_url")
             if not url:
                 log(f"  {where}: no link to the agent, skipped")
                 continue

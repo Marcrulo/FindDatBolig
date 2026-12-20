@@ -8,6 +8,7 @@ accepts one slug per occurrence) and upsert every case we see.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import time
 from datetime import UTC, datetime
@@ -73,6 +74,49 @@ def _agent_redirect(case_id: str | None) -> str | None:
     return AGENT_REDIRECT.format(case_id) if case_id else None
 
 
+# The agent's own listing address, built from its case number at the agent
+# (`providerCaseID`) - the address the API's caseUrl used to give. Each chain
+# writes that number its own way; checked against 6,900 homes scraped while
+# the API still had caseUrl, these rebuild all but a handful. Boligsiden's
+# redirect is no substitute for scripts: Cloudflare stops anything but a
+# browser at it. Several patterns per chain, tried in order.
+AGENT_URLS: list[tuple[str, re.Pattern, str]] = [
+    (chain, re.compile(pattern), url)
+    for chain, pattern, url in [
+        ("EDC", r"(\d+)", "https://www.edc.dk/sag/?sagsnr={0}"),
+        ("danbolig", r"(\d{10})(\d{3})dan",
+         "https://www.danbolig.dk?propertyid={0}&brokerid={1}"),
+        # <office minus its first two digits><case, 7><office, 6>nyb
+        ("Nybolig", r"\d{4}(\d{7})(\d{6})nyb",
+         "https://www.nybolig.dk/services/redirect/case/N{1}/N{1}{0}"),
+        ("Nybolig", r"([^_]+)_(\d{6})",
+         "https://www.nybolig.dk/services/redirect/case/N{1}/{0}"),
+        ("Estate", r"\d{4}(\d{7})(\d{6})est",
+         "https://www.estate.dk/services/redirect/case/N{1}/N{1}{0}"),
+        ("LokalBolig", r"(\d{2}-X\d{7})\d+lok", "https://www.lokalbolig.dk/?sag={0}"),
+        # <sagsnr>(<office>), or a bare sagsnr whose first three digits are the office
+        ("RealMæglerne", r"([^()]+)\((\d+)\)",
+         "https://www.realmaeglerne.dk/301-redirect/?mgl=R{1}&sagsnr={0}"),
+        ("RealMæglerne", r"((\d{3})[\w-]*)",
+         "https://www.realmaeglerne.dk/301-redirect/?mgl=R{1}&sagsnr={0}"),
+        ("home", r"(\d{10})\d*(?:hom)?", "https://home.dk/sag/{0}"),
+    ]
+]
+
+
+def agent_url(chain: str | None, provider_case_id: str | None) -> str | None:
+    """The agent's own address for a case, or None for a chain or a case
+    number of no known shape."""
+    if not chain or not provider_case_id:
+        return None
+    for name, pattern, url in AGENT_URLS:
+        if name == chain:
+            m = pattern.fullmatch(provider_case_id)
+            if m:
+                return url.format(*m.groups())
+    return None
+
+
 def flatten(case: dict) -> dict:
     """Turn one Boligsiden case into a flat row matching the listings table."""
     addr = case.get("address") or {}
@@ -83,7 +127,10 @@ def flatten(case: dict) -> dict:
     return {
         "case_id": case.get("caseID"),
         "slug": case.get("slug"),
-        "case_url": case.get("caseUrl") or _agent_redirect(case.get("caseID")),
+        "case_url": case.get("caseUrl")
+        or agent_url(_get(case, "realtor", "realtorBranch", "name"),
+                     case.get("providerCaseID"))
+        or _agent_redirect(case.get("caseID")),
         "address": full_address or None,
         "road_name": road,
         "house_number": number,
