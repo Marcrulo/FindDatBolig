@@ -130,33 +130,24 @@ def missing(favorites: list[dict], found: dict) -> list[dict]:
             and (not has_links(found.get(f["case_id"])) or outdated(found.get(f["case_id"])))]
 
 
-SUPPORTED = "EDC, danbolig, RealMæglerne, LokalBolig, Nybolig and Estate"
-
-
-def _sentence(text: str) -> str:
-    text = str(text).strip()
-    return text[:1].upper() + text[1:] + ("" if text.endswith(".") else ".")
-
-
 def reason(url: str | None, err: Exception | None = None) -> str:
-    """Why a favorite has no links, in words for the site to show."""
+    """Why a favorite has no links, in a few words for the site's one line."""
     if not url:
-        return "Boligsiden gives no link to the agent."
+        return "No agent link"
     provider = material.provider_for(url)
     if provider is None:
-        return f"Its agent is not one of the supported chains ({SUPPORTED})."
+        return "Agent not supported"
     if isinstance(err, material.GatedError) and provider.name == "home":
-        return "home only sends its sales material by email, after a form on its page."
+        return "Email only (home)"
     if isinstance(err, material.GatedError):
-        return f"{provider.name} only shows its sales material behind a form or a login."
+        return f"Login only ({provider.name})"
     if isinstance(err, httpx.HTTPStatusError):
-        return (f"{provider.name}'s page answered {err.response.status_code} "
-                "(the home may be sold).")
+        return f"Listing gone? ({provider.name} {err.response.status_code})"
     if isinstance(err, httpx.HTTPError):
-        return f"{provider.name}'s site could not be reached."
+        return f"{provider.name} not reachable"
     if err is not None:
-        return _sentence(err)
-    return f"{provider.name} has not published any documents yet."
+        return f"Unreadable page ({provider.name})"
+    return "No documents yet"
 
 
 def update(
@@ -212,7 +203,7 @@ def update(
                 continue
             why = reason(url, err)
             log(f"  {where}: none, will try again next time - {why}"
-                + (f" ({err})" if err and str(err) not in why else ""))
+                + (f" ({err})" if err else ""))
             # An unchanged reason keeps its old entry, so a run that learns
             # nothing new writes nothing.
             if (before.get(fav["case_id"]) or {}).get("reason") != why:

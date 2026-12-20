@@ -2321,8 +2321,9 @@ function materialLinks(caseId) {
   }
   const overlay = webUrl(m.overlay);
   if (!overlay && !(m.documents || []).some(d => webUrl(d.url))) {
-    return `<p class="material-none">${esc(m.reason || "No sales material found.")}
-      Looked up again every day.</p>`;
+    // One line: a few words, and the rest of a longer one on hover.
+    const why = m.reason || "No sales material found";
+    return `<p class="material-none material-reason" title="${esc(why)}">${esc(why)}</p>`;
   }
   if (overlay) {
     return `<a class="material-link" href="${esc(overlay)}" target="_blank" rel="noopener">Salgsmateriale</a>

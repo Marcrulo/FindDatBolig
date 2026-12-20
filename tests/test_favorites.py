@@ -104,10 +104,10 @@ def test_an_unstarred_home_drops_out(github):
 
 
 @pytest.mark.parametrize("outcome, why", [
-    (material.GatedError("home emails it"), "home only sends its sales material by email"),
-    (material.MaterialError("page moved"), "Page moved."),
-    (httpx.ConnectError("down"), "site could not be reached"),
-    ({"documents": [], "overlay": None}, "has not published any documents yet"),
+    (material.GatedError("home emails it"), "Email only (home)"),
+    (material.MaterialError("page moved"), "Unreadable page"),
+    (httpx.ConnectError("down"), "not reachable"),
+    ({"documents": [], "overlay": None}, "No documents yet"),
 ])
 def test_a_home_without_links_gets_a_reason_and_is_tried_again(github, outcome, why):
     url1 = "https://home.dk/sag/1" if isinstance(outcome, material.GatedError) else None
@@ -143,7 +143,7 @@ def test_an_unsupported_agent_says_so(github):
     hub = github([star("1", url="https://www.boligsiden.dk/viderestilling/x")])
     # The real lookup: it turns an unknown agent down before any request.
     run(material.links)
-    assert "not one of the supported chains" in hub.material()["1"]["reason"]
+    assert "Agent not supported" in hub.material()["1"]["reason"]
 
 
 def test_a_dry_run_writes_nothing(github):
@@ -157,7 +157,7 @@ def test_a_favorite_without_an_agent_link_is_not_asked_about(github):
     asked = []
     run(lambda url: asked.append(url) or DOCS)
     assert asked == []
-    assert hub.material()["1"]["reason"] == "Boligsiden gives no link to the agent."
+    assert hub.material()["1"]["reason"] == "No agent link"
 
 
 def test_a_refused_token_says_what_it_needs(github):

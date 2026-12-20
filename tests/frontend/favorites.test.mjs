@@ -522,7 +522,6 @@ const tests = {
     app.showDetail("a");
     const html = String(dom("detail").innerHTML);
     assert.match(html, /home only sends it by email/);
-    assert.match(html, /Looked up again every day/);
     assert.ok(!html.includes("<img src=x"), "unescaped markup");
   },
 
