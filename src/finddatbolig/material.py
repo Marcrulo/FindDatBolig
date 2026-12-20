@@ -289,12 +289,13 @@ _TITLES = tuple((re.compile(pattern), kind) for pattern, kind in (
     (r"energimærknings ?rapport", "energimaerke"),
 ))
 _TITLE_SPAN = 80  # characters of page 1 that count as the title
-# The agent's brochure for the home, which has no title of its own: EDC's
-# says on page 1 that it is presenting the home.
-_PRAESENTATION_MARKS = ("vi glæder os til at præsentere dig for",)
+# The agent's brochure for the home, which has no title of its own. EDC's
+# comes in more than one layout; each says on page 1 where to see the home,
+# and one that it is presenting it.
+_PRAESENTATION_MARKS = ("se boligen på edc.dk", "vi glæder os til at præsentere dig for")
 # Raised whenever classify learns a new kind or spelling: a favorite saved
 # with unnamed documents by an older version is then looked up once more.
-CLASSIFIER_VERSION = 2
+CLASSIFIER_VERSION = 3
 # Every agent's salgsopstilling is the standard form from Dansk Ejendomsmæglerforening
 # and says so - not on page 1, so it is searched page by page.
 _SALGSOPSTILLING_MARK = "formularens standardtekst"

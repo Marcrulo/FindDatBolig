@@ -539,3 +539,9 @@ def test_the_agents_brochure_is_a_praesentation():
     pdf = _pdf("Charmerende enderækkehus\nEDC Allerød | Vi glæder os til at præsentere dig for:\n"
                "SJÆLSØPARKEN 46")
     assert material.classify(pdf) == "praesentation"
+
+
+def test_edcs_other_brochure_layout_is_a_praesentation():
+    pdf = _pdf("Skyttehusene 87, 2620 Albertslund - Sagsnr.: 25604363\nVelholdt\n"
+               "rækkehus med\nskøn\nbeliggenhed\nSe boligen på edc.dk")
+    assert material.classify(pdf) == "praesentation"
