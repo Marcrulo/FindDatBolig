@@ -103,17 +103,18 @@ def test_an_unstarred_home_drops_out(github):
     assert list(hub.material()) == ["1"]
 
 
-@pytest.mark.parametrize("outcome", [
-    material.GatedError("home emails it"),
-    material.MaterialError("page moved"),
-    httpx.ConnectError("down"),
-    {"documents": [], "overlay": None},  # nothing published yet
+@pytest.mark.parametrize("outcome, why", [
+    (material.GatedError("home emails it"), "home only sends its sales material by email"),
+    (material.MaterialError("page moved"), "Page moved."),
+    (httpx.ConnectError("down"), "site could not be reached"),
+    ({"documents": [], "overlay": None}, "has not published any documents yet"),
 ])
-def test_a_home_without_links_is_left_to_try_again(github, outcome):
-    hub = github([star("1"), star("2")])
+def test_a_home_without_links_gets_a_reason_and_is_tried_again(github, outcome, why):
+    url1 = "https://home.dk/sag/1" if isinstance(outcome, material.GatedError) else None
+    hub = github([star("1", url=url1), star("2")])
 
     def lookup(url):
-        if url.endswith("=1"):
+        if url.endswith("1"):
             if isinstance(outcome, Exception):
                 raise outcome
             return outcome
@@ -121,8 +122,28 @@ def test_a_home_without_links_is_left_to_try_again(github, outcome):
 
     run(lookup)
     # The failure costs nothing but that home: the other is saved, and the
-    # first is not marked as done, so the next run asks again.
-    assert list(hub.material()) == ["2"]
+    # first gets why, without links, so the next run asks again.
+    saved = hub.material()
+    assert saved["2"]["documents"] == DOCS["documents"]
+    assert why in saved["1"]["reason"]
+    assert saved["1"]["documents"] == [] and saved["1"]["overlay"] is None
+    asked = []
+    run(lambda url: asked.append(url) or DOCS)
+    assert len(asked) == 1 and "reason" not in hub.material()["1"]
+
+
+def test_an_unchanged_reason_writes_nothing(github):
+    hub = github([star("1")])
+    run(lambda url: {"documents": [], "overlay": None})
+    run(lambda url: {"documents": [], "overlay": None})
+    assert len(hub.patches) == 1
+
+
+def test_an_unsupported_agent_says_so(github):
+    hub = github([star("1", url="https://www.boligsiden.dk/viderestilling/x")])
+    # The real lookup: it turns an unknown agent down before any request.
+    run(material.links)
+    assert "not one of the supported chains" in hub.material()["1"]["reason"]
 
 
 def test_a_dry_run_writes_nothing(github):
@@ -131,11 +152,12 @@ def test_a_dry_run_writes_nothing(github):
     assert "1" in found and hub.patches == []
 
 
-def test_a_favorite_without_an_agent_link_is_skipped(github):
+def test_a_favorite_without_an_agent_link_is_not_asked_about(github):
     hub = github([star("1", url="")])
     asked = []
     run(lambda url: asked.append(url) or DOCS)
-    assert asked == [] and hub.patches == []
+    assert asked == []
+    assert hub.material()["1"]["reason"] == "Boligsiden gives no link to the agent."
 
 
 def test_a_refused_token_says_what_it_needs(github):

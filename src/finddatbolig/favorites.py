@@ -8,8 +8,9 @@ is editing, and the site never rewrites what this found.
 
 Only favorites without links are looked up: a home that has them is never
 asked about again. One that came back empty - an agent that gates its material,
-a listing with none published yet, a page that failed - stays without, and is
-tried again next time. Unstarred homes drop out of the file.
+a listing with none published yet, a page that failed - gets a reason instead,
+for the site to show, and is tried again next time. Unstarred homes drop out
+of the file.
 """
 
 from __future__ import annotations
@@ -109,9 +110,43 @@ def current_links(url: str = LISTINGS_URL) -> dict[str, str]:
             if isinstance(r, dict) and r.get("case_id") and r.get("case_url")}
 
 
+def has_links(entry: dict | None) -> bool:
+    return bool(entry and (entry.get("documents") or entry.get("overlay")))
+
+
 def missing(favorites: list[dict], found: dict) -> list[dict]:
     """The favorites that have no links yet, newest star last."""
-    return [f for f in favorites if f.get("case_id") and f["case_id"] not in found]
+    return [f for f in favorites
+            if f.get("case_id") and not has_links(found.get(f["case_id"]))]
+
+
+SUPPORTED = "EDC, danbolig, RealMæglerne, LokalBolig, Nybolig and Estate"
+
+
+def _sentence(text: str) -> str:
+    text = str(text).strip()
+    return text[:1].upper() + text[1:] + ("" if text.endswith(".") else ".")
+
+
+def reason(url: str | None, err: Exception | None = None) -> str:
+    """Why a favorite has no links, in words for the site to show."""
+    if not url:
+        return "Boligsiden gives no link to the agent."
+    provider = material.provider_for(url)
+    if provider is None:
+        return f"Its agent is not one of the supported chains ({SUPPORTED})."
+    if isinstance(err, material.GatedError) and provider.name == "home":
+        return "home only sends its sales material by email, after a form on its page."
+    if isinstance(err, material.GatedError):
+        return f"{provider.name} only shows its sales material behind a form or a login."
+    if isinstance(err, httpx.HTTPStatusError):
+        return (f"{provider.name}'s page answered {err.response.status_code} "
+                "(the home may be sold).")
+    if isinstance(err, httpx.HTTPError):
+        return f"{provider.name}'s site could not be reached."
+    if err is not None:
+        return _sentence(err)
+    return f"{provider.name} has not published any documents yet."
 
 
 def update(
@@ -137,7 +172,8 @@ def update(
         starred = {f.get("case_id") for f in favorites}
         found = {cid: entry for cid, entry in before.items() if cid in starred}
         todo = missing(favorites, found)
-        log(f"{len(favorites)} favorite(s), {len(found)} with links, "
+        log(f"{len(favorites)} favorite(s), "
+            f"{sum(has_links(e) for e in found.values())} with links, "
             f"{len(todo)} to look up")
 
         now = links_now() if todo else {}
@@ -146,26 +182,30 @@ def update(
                 time.sleep(pause)
             where = f"{fav.get('address') or fav['case_id']}"
             url = now.get(fav["case_id"]) or fav.get("case_url")
-            if not url:
-                log(f"  {where}: no link to the agent, skipped")
+            got, err = None, None
+            if url:
+                try:
+                    got = lookup(url)
+                except (material.MaterialError, httpx.HTTPError) as e:
+                    err = e
+            if got and (got["documents"] or got["overlay"]):
+                found[fav["case_id"]] = {
+                    **got,
+                    "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                }
+                kinds = [d["kind"] or d["name"] for d in got["documents"]]
+                log(f"  {where}: " + (", ".join(kinds) if kinds else "overlay link"))
                 continue
-            try:
-                got = lookup(url)
-            except material.GatedError as err:
-                log(f"  {where}: gated - {err}")
-                continue
-            except (material.MaterialError, httpx.HTTPError) as err:
-                log(f"  {where}: failed, will try again next time - {err}")
-                continue
-            if not got["documents"] and not got["overlay"]:
-                log(f"  {where}: no documents published yet")
-                continue
-            found[fav["case_id"]] = {
-                **got,
-                "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            }
-            kinds = [d["kind"] or d["name"] for d in got["documents"]]
-            log(f"  {where}: " + (", ".join(kinds) if kinds else "overlay link"))
+            why = reason(url, err)
+            log(f"  {where}: none, will try again next time - {why}"
+                + (f" ({err})" if err and str(err) not in why else ""))
+            # An unchanged reason keeps its old entry, so a run that learns
+            # nothing new writes nothing.
+            if (before.get(fav["case_id"]) or {}).get("reason") != why:
+                found[fav["case_id"]] = {
+                    "documents": [], "overlay": None, "reason": why,
+                    "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                }
 
         if found == before:
             log("nothing new to save")
@@ -177,5 +217,5 @@ def update(
             _ok(gh.patch(f"/gists/{gist_id}", json={"files": {MATERIAL_FILE: {
                 "content": json.dumps(found, indent=2, ensure_ascii=False, sort_keys=True),
             }}}), "saving the material links")
-            log(f"saved links for {len(found)} favorite(s)")
+            log(f"saved material for {len(found)} favorite(s)")
         return found

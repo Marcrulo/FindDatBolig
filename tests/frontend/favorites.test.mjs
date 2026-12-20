@@ -498,6 +498,19 @@ const tests = {
     assert.ok(!html.includes("<img src=x"), "unescaped markup");
   },
 
+  async "a favorite without links shows why, escaped"() {
+    const material = { a: { overlay: null, documents: [],
+      reason: 'home only sends it by email <img src=x onerror="alert(1)">' } };
+    const hub = fakeGitHub({ gists: [gistWith([star("a")], "g1", material)] });
+    const { app } = boot({ hub, storage: whitelisted() });
+    await app.startFavorites();
+    app.showDetail("a");
+    const html = String(dom("detail").innerHTML);
+    assert.match(html, /home only sends it by email/);
+    assert.match(html, /Looked up again every day/);
+    assert.ok(!html.includes("<img src=x"), "unescaped markup");
+  },
+
   async "a material file that does not parse is no links, not a broken page"() {
     const gist = gistWith([star("a")]);
     gist.files[MATERIAL] = { content: "{ not json" };

@@ -2212,6 +2212,22 @@ function readMaterial(gist) {
   }
 }
 
+/* An entry with no links carries the reason instead, and the home is looked
+   up again, so only links count as found. */
+const hasMaterial = caseId => {
+  const m = state.material[caseId];
+  return !!(m && ((m.documents && m.documents.length) || m.overlay));
+};
+
+/* Still to hear about: no entry yet, or, while watching, only a reason from
+   before the workflow was started - a fresh run may find links after all. */
+const awaitingMaterial = caseId => {
+  const m = state.material[caseId];
+  if (!m) return true;
+  return !hasMaterial(caseId) && watchingMaterial()
+    && !(Date.parse(m.checked_at) >= materialWatchFrom - 60 * 1000);
+};
+
 /* A new star starts the workflow, so its links come in a minute or two
    rather than with the daily run - on a device with a start token. Without
    one nothing is asked: the daily run finds the links, and the panel says
@@ -2220,7 +2236,7 @@ let materialStartRefused = false;
 
 async function requestMaterial(caseId) {
   const token = stored(FAV_START_TOKEN);
-  if (!token || !favoritesOn() || state.material[caseId]) return;
+  if (!token || !favoritesOn() || hasMaterial(caseId)) return;
   try {
     await github(`/repos/${REPO}/actions/workflows/${MATERIAL_WORKFLOW}/dispatches`, token, {
       method: "POST",
@@ -2245,12 +2261,14 @@ async function requestMaterial(caseId) {
 const MATERIAL_POLL_MS = 20 * 1000;
 const MATERIAL_WATCH_MS = 5 * 60 * 1000;
 let materialWatchUntil = 0;
+let materialWatchFrom = 0;
 let materialTimer = 0;
 
 const watchingMaterial = () => Date.now() < materialWatchUntil;
 
 function watchMaterial() {
-  materialWatchUntil = Date.now() + MATERIAL_WATCH_MS;
+  materialWatchFrom = Date.now();
+  materialWatchUntil = materialWatchFrom + MATERIAL_WATCH_MS;
   renderFavorites();
   if (!materialTimer) materialTimer = setTimeout(pollMaterial, MATERIAL_POLL_MS);
 }
@@ -2264,7 +2282,7 @@ async function pollMaterial() {
   } catch (err) {
     console.warn("material:", err);
   }
-  const waiting = state.favorites.some(f => !state.material[f.case_id]);
+  const waiting = state.favorites.some(f => awaitingMaterial(f.case_id));
   if (waiting && watchingMaterial()) materialTimer = setTimeout(pollMaterial, MATERIAL_POLL_MS);
   else materialWatchUntil = 0;
   renderFavorites();
@@ -2293,12 +2311,16 @@ const webUrl = u => (/^https:\/\//i.test(String(u || "")) ? String(u) : null);
 function materialLinks(caseId) {
   if (!isFavorite(caseId)) return "";
   const m = state.material[caseId];
-  if (!m) {
+  if (!m || (watchingMaterial() && awaitingMaterial(caseId))) {
     return `<p class="material-none">${watchingMaterial()
       ? "Looking up the sales material…"
       : "No sales material found yet. Favorites are looked up again every day."}</p>`;
   }
   const overlay = webUrl(m.overlay);
+  if (!overlay && !(m.documents || []).some(d => webUrl(d.url))) {
+    return `<p class="material-none">${esc(m.reason || "No sales material found.")}
+      Looked up again every day.</p>`;
+  }
   if (overlay) {
     return `<a class="material-link" href="${esc(overlay)}" target="_blank" rel="noopener">Salgsmateriale</a>
       <span class="material-note">opens at the agent, with your login there</span>`;
