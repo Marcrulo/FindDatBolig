@@ -266,6 +266,14 @@ def test_unnamed_documents_from_the_current_classify_are_left_alone(github):
     assert asked == [] and hub.patches == []
 
 
+def test_repeated_kinds_from_an_older_version_are_looked_up_once_more(github):
+    twice = {"documents": DOCS["documents"] * 2, "overlay": None, "checked_at": "x",
+             "classifier": material.CLASSIFIER_VERSION - 1}
+    hub = github([star("1")], found={"1": twice})
+    run(lambda url: {**DOCS, "classifier": material.CLASSIFIER_VERSION})
+    assert hub.material()["1"]["documents"] == DOCS["documents"]
+
+
 def test_a_second_look_that_fails_keeps_the_links(github):
     hub = github([star("1")], found={"1": UNNAMED})
 

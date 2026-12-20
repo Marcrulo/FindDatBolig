@@ -297,9 +297,10 @@ _PRAESENTATION_RES = (
     re.compile(r"^[^.]{0,80} - sagsnr\.?: ?\d+"),
     re.compile(r"se boligen på edc\.dk|vi glæder os til at præsentere dig for"),
 )
-# Raised whenever classify learns a new kind or spelling: a favorite saved
-# with unnamed documents by an older version is then looked up once more.
-CLASSIFIER_VERSION = 4
+# Raised whenever classify learns a new kind or spelling, or the choice of
+# copies changes: a favorite saved by an older version with unnamed or
+# repeated documents is then looked up once more.
+CLASSIFIER_VERSION = 5
 # Every agent's salgsopstilling is the standard form from Dansk Ejendomsmæglerforening
 # and says so - not on page 1, so it is searched page by page.
 _SALGSOPSTILLING_MARK = "formularens standardtekst"
@@ -397,34 +398,38 @@ def describe(pdf: bytes) -> dict:
 
 
 def _distinguish(documents: list[dict], facts: list[dict]) -> list[dict]:
-    """The documents, each kind that comes more than once given a `detail`
-    that tells its copies apart - the address where they differ, the year
-    (or the date, within one year) - and listed newest first."""
+    """The documents, with each kind that comes more than once cut down to
+    its newest copy - an energy label is replaced, not added to, so an older
+    one (or the other half of a semi-detached house's) is out of date. Only
+    when every copy is dated: copies that cannot be told apart by date all
+    stay, each with a `detail` that names it - the address where they differ,
+    else the date - newest first."""
     out = [dict(d) for d in documents]
     by_kind: dict[str, list[int]] = {}
     for i, d in enumerate(out):
         if d["kind"]:
             by_kind.setdefault(d["kind"], []).append(i)
     order = list(range(len(out)))
+    dropped: set[int] = set()
     for kind, idx in by_kind.items():
         if len(idx) < 2:
             continue
-        addresses = {facts[i]["address"] for i in idx}
         dates = [facts[i]["date"] for i in idx]
-        years = {d[:4] for d in dates if d}
+        if all(dates) and len(set(dates)) == len(dates):
+            newest = max(idx, key=lambda i: facts[i]["date"])
+            dropped.update(i for i in idx if i != newest)
+            continue
+        addresses = {facts[i]["address"] for i in idx}
         for n, i in enumerate(idx, 1):
             parts = []
             if len(addresses) > 1 and facts[i]["address"]:
                 parts.append(facts[i]["address"])
-            when = facts[i]["date"]
-            if when and len(set(dates)) > 1:
-                parts.append(when[:4] if len(years) == len(idx) else when)
+            if facts[i]["date"] and len(set(dates)) > 1:
+                parts.append(facts[i]["date"])
             out[i]["detail"] = ", ".join(parts) or f"nr. {n}"
-        # Newest first, in the places the kind already had.
-        newest = sorted(idx, key=lambda i: facts[i]["date"] or "", reverse=True)
-        for slot, i in zip(idx, newest):
+        for slot, i in zip(idx, sorted(idx, key=lambda i: facts[i]["date"] or "", reverse=True)):
             order[slot] = i
-    return [out[i] for i in order]
+    return [out[i] for i in order if i not in dropped]
 
 
 # --------------------------------------------------------------------------
@@ -767,8 +772,8 @@ def links(target: str, client: httpx.Client | None = None) -> dict:
     `{"documents": [{"kind", "name", "url"}, ...], "overlay": url or None}`.
     The document links are the agents' own public ones, each with the kind
     its PDF turned out to be (None if unknown) and the agent's label; a kind
-    that comes more than once has a `detail` on each copy that tells them
-    apart (see `_distinguish`), newest first. Estate
+    that comes more than once keeps only its newest copy, or, if the copies
+    cannot be dated, gets a `detail` on each (see `_distinguish`). Estate
     and Nybolig list theirs only to a logged-in user, so for them there are
     no documents but `overlay`: the address of that list, for the user's own
     browser to open with its own login. It takes one anonymous request and no

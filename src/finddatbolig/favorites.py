@@ -116,11 +116,14 @@ def has_links(entry: dict | None) -> bool:
 
 
 def outdated(entry: dict | None) -> bool:
-    """Links with a document an older classify could not name, which the
-    current one may: worth one more look, after which the entry carries the
+    """Links saved by an older version with a document it could not name, or
+    a kind more than once - which the current one may name, or cut down to
+    the newest copy: worth one more look, after which the entry carries the
     current version and is left alone."""
-    return bool(entry) and any(not d.get("kind") for d in entry.get("documents") or []) \
-        and (entry.get("classifier") or 1) < material.CLASSIFIER_VERSION
+    if not entry or (entry.get("classifier") or 1) >= material.CLASSIFIER_VERSION:
+        return False
+    kinds = [d.get("kind") for d in entry.get("documents") or []]
+    return None in kinds or len(set(kinds)) < len(kinds)
 
 
 def missing(favorites: list[dict], found: dict) -> list[dict]:

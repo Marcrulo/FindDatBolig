@@ -503,7 +503,7 @@ def test_describe_of_a_broken_pdf_is_empty():
     assert material.describe(b"not a pdf") == {"address": None, "date": None}
 
 
-def test_repeated_documents_are_told_apart_newest_first():
+def test_only_the_newest_of_dated_copies_is_kept():
     pdfs = [_label("Klintemarken 10B", "14. april 2023"),
             _label("Klintemarken 10A", "27. juli 2020"),
             _label("Klintemarken 10B", "19. oktober 2026")]
@@ -511,12 +511,18 @@ def test_repeated_documents_are_told_apart_newest_first():
         {"kind": "energimaerke", "name": "Energimærke", "url": str(i)} for i in range(3)]
     facts = [{"address": None, "date": None}] + [material.describe(p) for p in pdfs]
     got = material._distinguish(docs, facts)
-    assert "detail" not in got[0], "a single document needs no detail"
-    assert [(d["url"], d["detail"]) for d in got[1:]] == [
-        ("2", "Klintemarken 10B, 2026"),
-        ("0", "Klintemarken 10B, 2023"),
-        ("1", "Klintemarken 10A, 2020"),
-    ]
+    assert [d["url"] for d in got] == ["s", "2"]
+    assert all("detail" not in d for d in got)
+
+
+def test_copies_not_all_dated_all_stay_newest_first():
+    docs = [{"kind": "energimaerke", "name": "E", "url": str(i)} for i in range(3)]
+    facts = [{"address": "Vej 1B", "date": "2023-04-14"},
+             {"address": "Vej 1A", "date": None},
+             {"address": "Vej 1B", "date": "2026-10-19"}]
+    got = material._distinguish(docs, facts)
+    assert [(d["url"], d["detail"]) for d in got] == [
+        ("2", "Vej 1B, 2026-10-19"), ("0", "Vej 1B, 2023-04-14"), ("1", "Vej 1A")]
 
 
 def test_copies_with_nothing_to_tell_them_apart_are_numbered():
