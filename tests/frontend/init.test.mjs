@@ -44,6 +44,8 @@ function node(tag = "div") {
     /* No children are tracked, so this answers the only question the app
        asks of it: is the thing that was clicked this element itself? */
     contains(other) { return other === this; },
+    // Nor are parents, so no click lands inside anything a selector names.
+    closest: () => null,
     setAttribute(k, v) { attrs[k] = String(v); },
     getAttribute: (k) => (k in attrs ? attrs[k] : "false"),
     querySelectorAll: () => [], querySelector: () => node(),

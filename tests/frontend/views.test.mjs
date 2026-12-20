@@ -7,7 +7,7 @@ import assert from "assert";
 import { loadApp, dom } from "./harness.mjs";
 
 const app = loadApp(["state", "apiParams", "activeFilters", "applyView",
-                     "viewFromUrl", "urlParams", "VIEWS"]);
+                     "params", "VIEWS", "DEFAULT_VIEW"]);
 
 // The rain, sea and parking controls as somebody left them.
 function setHiddenFilters() {
@@ -79,19 +79,17 @@ const tests = {
     assert.ok(on.has("view-marcus") && !on.has("view-dennis"));
   },
 
-  "the address says Marcus's view, and a plain one means Dennis's"() {
-    assert.strictEqual(app.viewFromUrl(""), "dennis");
-    assert.strictEqual(app.viewFromUrl("?price_max=4000000"), "dennis");
-    assert.strictEqual(app.viewFromUrl("?view=marcus&price_max=4000000"), "marcus");
-    assert.strictEqual(app.viewFromUrl("?view=dennis"), "dennis");
-    assert.strictEqual(app.viewFromUrl("?view=somebody"), "dennis");
+  /* Dennis's view is switched off for now: the page only opens in Marcus's,
+     and the view is no part of the address. */
+  "the page opens in Marcus's view"() {
+    assert.strictEqual(app.DEFAULT_VIEW, "marcus");
   },
 
-  "only Marcus's view is written into the address"() {
-    app.state.view = "marcus";
-    assert.strictEqual(app.urlParams().get("view"), "marcus");
-    app.state.view = "dennis";
-    assert.strictEqual(app.urlParams().get("view"), null);
+  "the view is not written into the address"() {
+    for (const view of ["marcus", "dennis"]) {
+      app.state.view = view;
+      assert.strictEqual(app.params().get("view"), null, view);
+    }
   },
 
   "only Marcus's view has the commute"() {
