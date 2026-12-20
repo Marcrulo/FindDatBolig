@@ -89,3 +89,13 @@ jobs:
     steps:
       - uses: actions/deploy-pages@v5
         id: deployment
+
+  # The daily sweep for the favorites' sales material: any favorite still
+  # without links is looked up, so a home starred on a device that could not
+  # start the material workflow - or starred while a run was busy - gets its
+  # links here. It needs nothing from the build: the links live in the Gist,
+  # not on the site.
+  material:
+    uses: ./.github/workflows/material.yml
+    secrets:
+      FAVORITES_TOKEN: ${{ secrets.FAVORITES_TOKEN }}

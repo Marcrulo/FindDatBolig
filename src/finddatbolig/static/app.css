@@ -844,6 +844,25 @@ tbody tr:hover { background: var(--panel-2); }
 .fav-actions { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
 .fav-actions a { color: var(--accent); font-size: 12.5px; text-decoration: none; }
 .fav-actions a:hover { text-decoration: underline; }
+
+/* ---------- a favorite's sales material ---------- */
+
+.material { margin: 14px 0 4px; }
+.material:empty { display: none; }
+.material-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.material-link {
+  display: inline-block;
+  padding: 5px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12.5px;
+  text-decoration: none;
+}
+.material-link:hover { border-color: var(--accent); color: var(--accent); }
+.material-note, .material-none { color: var(--text-dim); font-size: 12px; margin: 0; }
+.fav-material { margin-top: 6px; }
+.fav-material:empty { display: none; }
 .fav-remove {
   padding: 2px 8px;
   font-size: 12px;

@@ -17,16 +17,24 @@ Where it works without a form
   public `api.prod.realequity.dk/.../blobs/...` link, embedded in the page
   behind a form that only hides it client-side.
 
-Where the agent wants your details first
------------------------------------------
-home, Estate and Nybolig only hand the salgsopstilling over after a form or a
-login, and do not put the document link in the page. These are known providers
-that say so (`GatedError`) and point at the listing, rather than failing
-obscurely - fetching them would mean giving the agent the contact details you
-are trying to avoid. They are on mindworking too, and their document endpoint
-is public, so a link copied from home's email or Estate's/Nybolig's logged-in
-popup downloads via the direct-link path below; only the document GUID is kept
-behind the gate.
+Where the agent wants a login - Estate and Nybolig
+--------------------------------------------------
+Estate and Nybolig (one Nykredit platform) list the documents only in the
+"Hent salgsmateriale" overlay, `/login/user/downloadsalesmaterials`, which
+answers a logged-in session alone. The login itself sits behind a Cloudflare
+Turnstile CAPTCHA, so the tool never logs in: you log in in your browser and
+hand it that session's cookies (`FDB_NYBOLIG_COOKIE`, `FDB_ESTATE_COOKIE`).
+It then makes one overlay request per listing, never retries, and stops at a
+429 or an expired session. The links it reads are public mindworking ones.
+
+Where the agent wants your details first - home
+-----------------------------------------------
+home only emails its salgsopstilling after a "Få materiale" form, and does not
+put the document link in the page. It is a known provider that says so
+(`GatedError`) and points at the listing, rather than failing obscurely -
+fetching it would mean giving the agent the contact details you are trying to
+avoid. Its document endpoint is public mindworking too, so a link copied from
+home's email downloads via the direct-link path below.
 
 Adding an agent is a `_resolve` function returning `Document`s and one line in
 `PROVIDERS`.
@@ -35,6 +43,7 @@ Adding an agent is a `_resolve` function returning `Document`s and one line in
 from __future__ import annotations
 
 import html
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -249,15 +258,232 @@ def _resolve_realmaeglerne(client: httpx.Client, url: str) -> list[Document]:
             "no document link on the RealMæglerne page "
             "(the listing may be gone, or the page layout changed)"
         )
-    # The first blob is the salgsopstilling; any others are extra documents.
-    return [
-        Document("salgsopstilling" if i == 0 else f"dokument-{i + 1}", u)
-        for i, u in enumerate(seen)
-    ]
+    # The page does not say which blob is which; `fetch` reads each PDF to
+    # name it, so nothing is assumed from the order.
+    return [Document("dokument", u) for u in seen]
 
 
 # --------------------------------------------------------------------------
-# Gated agents - a form or login stands between you and the document.
+# What a PDF is - read from its contents, not from a link's label or position.
+# --------------------------------------------------------------------------
+
+
+def _plain(text: str) -> str:
+    """Lower-case text with hyphenated line breaks joined and whitespace
+    collapsed, so `ELINSTALLATIONS-\\nRAPPORT` reads `elinstallationsrapport`."""
+    text = re.sub(r"(\w)-\s+(\w)", r"\1\2", text)
+    return " ".join(text.split()).lower()
+
+
+# A report names itself in its title, the first words of page 1. Only there:
+# a tilstandsrapport mentions the elinstallationsrapport in its body, and a
+# salgsopstilling mentions every report. More specific titles come first.
+_TITLES = (
+    ("visuel tilstandsrapport", "visuel-tilstandsrapport"),
+    ("elinstallationsrapport", "elinstallationsrapport"),
+    ("tilstandsrapport", "tilstandsrapport"),
+    ("energimærkningsrapport", "energimaerke"),
+)
+_TITLE_SPAN = 80  # characters of page 1 that count as the title
+# Every agent's salgsopstilling is the standard form from Dansk Ejendomsmæglerforening
+# and says so - not on page 1, so it is searched page by page.
+_SALGSOPSTILLING_MARK = "formularens standardtekst"
+
+
+def classify(pdf: bytes) -> str | None:
+    """The kind of sales document `pdf` is, read from its text - one of
+    salgsopstilling, tilstandsrapport, visuel-tilstandsrapport,
+    elinstallationsrapport or energimaerke - or None if it is none of those,
+    is not a readable PDF, or pypdf is not installed.
+
+    Only as much is read as it takes: page 1 for a report's title, then
+    further pages until the salgsopstilling's form text turns up.
+    """
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        return None
+    import io
+    import logging
+
+    # A damaged PDF is answered with None; pypdf's own warnings about it
+    # would only clutter the command's output.
+    logging.getLogger("pypdf").setLevel(logging.ERROR)
+
+    try:
+        pages = PdfReader(io.BytesIO(pdf)).pages
+        if not pages:
+            return None
+        first = _plain(pages[0].extract_text() or "")
+        title = first[:_TITLE_SPAN]
+        for words, kind in _TITLES:
+            if words in title:
+                return kind
+        if _SALGSOPSTILLING_MARK in first:
+            return "salgsopstilling"
+        for page in list(pages)[1:]:
+            if _SALGSOPSTILLING_MARK in _plain(page.extract_text() or ""):
+                return "salgsopstilling"
+    except Exception:  # a damaged or unusual PDF is "unknown", not a crash
+        return None
+    return None
+
+
+# --------------------------------------------------------------------------
+# Estate and Nybolig - the overlay, with the cookies of your browser login.
+# --------------------------------------------------------------------------
+
+# The listing's "Hent salgsmateriale" button: its overlay type, and the case it
+# is for as base64 `ICase:<id>`. Rentals use `downloadLejeMaterials`, which the
+# same endpoint serves.
+_OVERLAY_BUTTON_RE = re.compile(
+    r'data-js-useroverlay-type="(download(?:Sales|Leje)Materials)"'
+    r'[^>]*?data-js-useroverlay-parameters="([^"]+)"'
+)
+# The overlay lists each document as `<a href="<public link>">Name</a>`.
+_OVERLAY_DOC_RE = re.compile(
+    r'<a[^>]*href="(' + _MINDWORKING_DOC + r')"[^>]*>(.*?)</a>', re.S
+)
+
+
+def parse_cookies(text: str) -> str:
+    """A `Cookie` header value from what you copy out of the browser.
+
+    Either a header already (`a=1; b=2`, with or without `Cookie:`), or rows
+    copied from DevTools' cookie table, tab-separated as name, value, domain...
+    Rows with no value (DevTools lists cleared cookies too) are dropped.
+    """
+    text = text.strip()
+    if text.lower().startswith("cookie:"):
+        text = text[len("cookie:"):].strip()
+    if "\t" not in text:
+        return text
+    pairs = []
+    for row in text.splitlines():
+        cells = row.split("\t")
+        if len(cells) >= 2 and cells[0].strip() and cells[1].strip():
+            pairs.append(f"{cells[0].strip()}={cells[1].strip()}")
+    return "; ".join(pairs)
+
+
+def session_cookie(env: str) -> str | None:
+    """The logged-in session from environment variable `env`: the cookies
+    themselves, or the path of a file holding them. None if unset."""
+    value = os.environ.get(env, "").strip()
+    if not value:
+        return None
+    path = Path(value).expanduser()
+    if len(value) < 4096 and path.is_file():
+        value = path.read_text(encoding="utf-8")
+    return parse_cookies(value) or None
+
+
+def _check_rate_limit(resp: httpx.Response, site: str) -> None:
+    """Stop at a 429 - a retry would only restart the agent's timer."""
+    if resp.status_code == 429:
+        wait = resp.headers.get("retry-after")
+        raise MaterialError(
+            f"{site} is rate-limiting this session"
+            + (f" (retry after {wait}s)" if wait else "")
+            + "; wait before trying again, as each try restarts the timer"
+        )
+
+
+OVERLAY_PATH = "/login/user/downloadsalesmaterials"
+
+
+def _overlay_request(client: httpx.Client, url: str, site: str) -> httpx.URL:
+    """The address of a listing's "Hent salgsmateriale" overlay.
+
+    One anonymous request: the listing page names the case (as base64
+    `ICase:<id>`) on its button, and the overlay wants it with the page's own
+    path. No session is needed to build the address - only to open it.
+    """
+    page = client.get(url, follow_redirects=True, timeout=60)
+    _check_rate_limit(page, site)
+    page.raise_for_status()
+    button = _OVERLAY_BUTTON_RE.search(page.text)
+    if not button:
+        raise MaterialError(
+            f"no 'Hent salgsmateriale' on the {site} page "
+            "(the listing may be gone or have no material yet)"
+        )
+    overlay_type, parameters = button[1], button[2]
+    return httpx.URL(
+        f"https://{page.url.host}{OVERLAY_PATH}",
+        params={
+            "returnUrl": page.url.path,
+            "ctxName": overlay_type[0].upper() + overlay_type[1:],
+            "ctxParameters": parameters,
+            "ctxUserLoggedIn": "true",
+        },
+    )
+
+
+def _overlay_link(site: str) -> Callable[[httpx.Client, str], str]:
+    """The overlay's address, for a browser that is logged in to open.
+
+    The agents' script opens this overlay inside the listing page only from
+    their own button, never from a link. Opened on its own, though, the
+    overlay is a page of the document links - and the browser brings its own
+    login, or is sent to log in and back. So this is what the site links to.
+    """
+    def link(client: httpx.Client, url: str) -> str:
+        return str(_overlay_request(client, url, site))
+
+    return link
+
+
+def _logged_in(site: str, env: str) -> Callable[[httpx.Client, str], list[Document]]:
+    """A resolver that reads a listing's documents out of the login-only
+    overlay, as the browser session in `env` sees it.
+
+    Two requests to the agent: the listing page (anonymous - it only names the
+    case) and the overlay. The cookies go on the overlay request alone, so
+    they never reach the document host. Nothing is retried: a 429 or a session
+    that has run out stops it, so it cannot get the account rate-limited.
+    """
+    login = (
+        f"Log in at {site} in your browser (tick 'Husk mig'), then put the "
+        f"cookies for www.{site} in {env} - a Cookie header, the rows copied "
+        "from DevTools, or a file holding either."
+    )
+
+    def resolve(client: httpx.Client, url: str) -> list[Document]:
+        cookie = session_cookie(env)
+        if not cookie:
+            raise GatedError(
+                f"{site} shows its sales material only to a logged-in user. "
+                + login
+            )
+
+        overlay = client.get(
+            _overlay_request(client, url, site),
+            headers={"Cookie": cookie},
+            follow_redirects=False,
+            timeout=60,
+        )
+        _check_rate_limit(overlay, site)
+        if overlay.is_redirect or overlay.status_code in (401, 403):
+            raise GatedError(f"the {site} session in {env} has run out. " + login)
+        overlay.raise_for_status()
+
+        docs: dict[str, str] = {}
+        for link, label in _OVERLAY_DOC_RE.findall(overlay.text):
+            name = html.unescape(re.sub(r"<[^>]+>", "", label)).strip()
+            docs.setdefault(link, name or "dokument")
+        if not docs:
+            raise MaterialError(
+                f"the {site} overlay lists no documents "
+                "(the listing may have none yet, or the overlay changed)"
+            )
+        return [Document(name, link) for link, name in docs.items()]
+
+    return resolve
+
+
+# --------------------------------------------------------------------------
+# Gated agents - a form stands between you and the document.
 # --------------------------------------------------------------------------
 
 
@@ -303,6 +529,9 @@ class Provider:
     # Whether the target is a document URL, so the server's own filename is
     # used rather than a `<stem>-<name>` built from a listing.
     direct: bool = False
+    # For an agent that lists its documents only to a logged-in user: the
+    # address of that list, for the user's own browser to open (see `links`).
+    overlay: Callable[[httpx.Client, str], str] | None = None
 
 
 DIRECT_PROVIDER = Provider("direct link", (), _resolve_direct, direct=True)
@@ -319,20 +548,10 @@ PROVIDERS: list[Provider] = [
               "arrives, pass a link from it to `fdb material`."),
         gated=True,
     ),
-    Provider(
-        "Estate", ("estate.dk",),
-        _gate("Estate shows its sales material only after a Mit Estate login "
-              "(behind a CAPTCHA); its mindworking.eu document links are "
-              "public, so once the popup shows one, pass it to `fdb material`."),
-        gated=True,
-    ),
-    Provider(
-        "Nybolig", ("nybolig.dk",),
-        _gate("Nybolig shows its sales material only after a login (behind a "
-              "CAPTCHA); its mindworking.eu document links are public, so once "
-              "the popup shows one, pass it to `fdb material`."),
-        gated=True,
-    ),
+    Provider("Estate", ("estate.dk",), _logged_in("estate.dk", "FDB_ESTATE_COOKIE"),
+             overlay=_overlay_link("estate.dk")),
+    Provider("Nybolig", ("nybolig.dk",), _logged_in("nybolig.dk", "FDB_NYBOLIG_COOKIE"),
+             overlay=_overlay_link("nybolig.dk")),
 ]
 
 
@@ -404,8 +623,73 @@ def _default_stem(target: str) -> str:
     sagsnr = edc_sagsnr(target)
     if sagsnr:
         return sagsnr
+    # The last long number: a canonical Nybolig/Estate URL has the postcode
+    # first and the case number last (/villa/2800/.../n2604100000344).
     runs = re.findall(r"\d{4,}", target)
-    return runs[0] if runs else "sag"
+    return runs[-1] if runs else "sag"
+
+
+class Downloaded(NamedTuple):
+    """A document as it came down: the agent's entry for it, the PDF, the
+    filename the server offered, and what the PDF turned out to be."""
+
+    doc: Document
+    data: bytes
+    server_name: str | None
+    kind: str | None
+
+
+def _provider(target: str) -> Provider:
+    provider = provider_for(target)
+    if provider is None:
+        raise MaterialError(
+            f"no sales-material provider for {target!r} "
+            f"(known: {', '.join(p.name for p in PROVIDERS)})"
+        )
+    return provider
+
+
+def _downloaded(client: httpx.Client, provider: Provider, target: str):
+    """Yield each of the listing's documents that exists, read to say what
+    it is: the label and the order of an agent's links are not trusted to -
+    the PDF itself is."""
+    for doc in provider.resolve(client, target):
+        got = _download(client, doc.url)
+        if got is not None:
+            data, server_name = got
+            yield Downloaded(doc, data, server_name, classify(data))
+
+
+def links(target: str, client: httpx.Client | None = None) -> dict:
+    """A home's sales material as links, for the site to show.
+
+    `{"documents": [{"kind", "name", "url"}, ...], "overlay": url or None}`.
+    The document links are the agents' own public ones, each with the kind
+    its PDF turned out to be (None if unknown) and the agent's label. Estate
+    and Nybolig list theirs only to a logged-in user, so for them there are
+    no documents but `overlay`: the address of that list, for the user's own
+    browser to open with its own login. It takes one anonymous request and no
+    session, so it can be worked out anywhere.
+
+    Raises `GatedError` for an agent that gates its material (home) and
+    `MaterialError` for an unknown agent or a page that no longer parses.
+    """
+    provider = _provider(target)
+    owns_client = client is None
+    client = client or httpx.Client(headers={"User-Agent": USER_AGENT})
+    try:
+        if provider.overlay is not None:
+            return {"documents": [], "overlay": provider.overlay(client, target)}
+        return {
+            "documents": [
+                {"kind": d.kind, "name": d.doc.name, "url": d.doc.url}
+                for d in _downloaded(client, provider, target)
+            ],
+            "overlay": None,
+        }
+    finally:
+        if owns_client:
+            client.close()
 
 
 def fetch(
@@ -417,51 +701,47 @@ def fetch(
 ) -> list[Path]:
     """Download a home's sales material into `out_dir`, one PDF per document.
 
-    `target` is a listing URL or an EDC case number. `types`, if given, keeps
-    only documents whose name contains one of them (case-insensitive). `stem`
-    prefixes the filenames `<stem>-<name>.pdf`; it defaults to the case number.
-    Raises `GatedError` for an agent that gates its material, `MaterialError`
-    for an unknown agent or a page that no longer parses.
+    `target` is a listing URL or an EDC case number. Each PDF is named after
+    what its contents show it to be (`classify`), and only failing that after
+    the agent's label for it. `types`, if given, keeps only documents whose
+    kind - or, for one of no known kind, label - contains one of them
+    (case-insensitive). `stem` prefixes the filenames `<stem>-<name>.pdf`; it
+    defaults to the case number. Raises `GatedError` for an agent that gates
+    its material, `MaterialError` for an unknown agent or a page that no
+    longer parses.
     """
-    provider = provider_for(target)
-    if provider is None:
-        raise MaterialError(
-            f"no sales-material provider for {target!r} "
-            f"(known: {', '.join(p.name for p in PROVIDERS)})"
-        )
-
+    provider = _provider(target)
     out_dir = Path(out_dir)
     stem = stem or _default_stem(target)
+    wanted = [t.lower() for t in types or []]
 
     owns_client = client is None
     client = client or httpx.Client(headers={"User-Agent": USER_AGENT})
     try:
-        docs = provider.resolve(client, target)
-        if types:
-            wanted = [t.lower() for t in types]
-            docs = [d for d in docs if any(t in d.name.lower() for t in wanted)]
-
         out_dir.mkdir(parents=True, exist_ok=True)
         written: list[Path] = []
         used: set[Path] = set()
-        for doc in docs:
-            got = _download(client, doc.url)
-            if got is None:
+        for got in _downloaded(client, provider, target):
+            # The label is only consulted for a document its contents do not
+            # identify.
+            if wanted and not any(
+                t in (got.kind or got.doc.name.lower()) for t in wanted
+            ):
                 continue
-            data, server_name = got
             # A pasted document link has no listing to name it from, so take
-            # the server's own filename; a resolved listing names its files
-            # <stem>-<document>.pdf so several homes can share a directory.
-            if provider.direct and server_name:
-                base = slug(server_name.rsplit(".", 1)[0])
+            # the server's own filename, which is unique to it; a resolved
+            # listing names its files <stem>-<kind>.pdf so several homes can
+            # share a directory.
+            if provider.direct and got.server_name:
+                base = slug(got.server_name.rsplit(".", 1)[0])
             else:
-                base = f"{stem}-{slug(doc.name)}"
+                base = f"{stem}-{slug(got.kind or got.doc.name)}"
             path = out_dir / f"{base}.pdf"
             n = 2
             while path in used:  # two documents that slug to the same name
                 path = out_dir / f"{base}-{n}.pdf"
                 n += 1
-            path.write_bytes(data)
+            path.write_bytes(got.data)
             used.add(path)
             written.append(path)
         return written

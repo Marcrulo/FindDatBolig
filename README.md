@@ -239,7 +239,15 @@ uv run fdb material "https://www.danbolig.dk?propertyid=1170000936&brokerid=117"
 
 The PDFs land in `material/`, one per document the listing has, named after the
 home so several can share one directory. `--out` picks another directory and
-`--type NAME` keeps only documents whose name matches (e.g. `--type salgsop`).
+`--type NAME` keeps only documents of that kind (e.g. `--type salgsop`).
+
+Each file is named after **what the PDF turns out to be**, read from its text -
+not from the agent's link label or the order of the links, which differ between
+agents and listings. A report names itself in its title on page 1
+(tilstandsrapport, visuel tilstandsrapport, elinstallationsrapport,
+energimærke); a salgsopstilling is the standard DE form and says so a page or
+two in. A PDF of no known kind keeps the agent's label. Reading PDFs needs
+pypdf: `uv sync --extra material` (the command warns if it is missing).
 
 Each agent serves its documents differently, so each is a small provider in
 [`material.py`](src/finddatbolig/material.py), matched by the listing's domain.
@@ -252,19 +260,41 @@ Four can be fetched straight, without a form or being contacted:
 | **LokalBolig** | the same, as a documents array in the page (mindworking platform) |
 | **RealMæglerne** | a public document link embedded in the page (realequity platform) |
 
-The other three of the seven big chains - **home**, **Estate** and **Nybolig** -
-only release the salgsopstilling after a form or a login, and do not put the
-link in the page. For those the command says so and points at the listing,
-rather than handing the agent the contact details you were avoiding. They are
-on the same mindworking platform as danbolig, though, and their document
-endpoint is public - so the only thing in the way is the document GUID, which
-they keep behind the gate.
+### Estate and Nybolig: with your browser login
+
+Estate and Nybolig (one Nykredit platform) list the documents only in the "Hent
+salgsmateriale" overlay, which answers a logged-in user alone. The login is
+behind a CAPTCHA, so the tool never logs in itself - you log in in your browser
+and give it that session's cookies:
+
+1. Log in at nybolig.dk (or estate.dk) and tick *Husk mig*.
+2. In DevTools → Application → Cookies → `https://www.nybolig.dk`, select the
+   rows and copy them - or copy the `Cookie` request header from the Network tab.
+3. Save that to a file **outside the repo** and point the variable at it:
+
+```
+FDB_NYBOLIG_COOKIE=~/.config/fdb/nybolig.cookies uv run fdb material "https://www.nybolig.dk/villa/..."
+FDB_ESTATE_COOKIE=~/.config/fdb/estate.cookies   uv run fdb material "https://www.estate.dk/..."
+```
+
+The variable may also hold the cookies themselves. They are a live login:
+anyone holding them is you on that site until the session ends. They go only
+to the agent's overlay request, never to the document host.
+
+The agents rate-limit tightly, and a limit hits your account in the browser
+too. So the tool makes two requests per listing (the page and the overlay),
+never retries, and stops at the first `429` or expired session with a message
+saying which. When the session has run out, log in again and copy the cookies
+anew.
+
+**home** emails its material after a "Få materiale" form and does not put the
+link in the page, so for home the command says so and points at the listing,
+rather than handing the agent the contact details you were avoiding.
 
 You can also hand `material` a **document link directly** - a mindworking
 `…/Public/Documents/<guid>`, a realequity blob, or an EDC file stream. These
-endpoints are public, so a link copied out of a listing, out of home's email,
-or out of Estate's logged-in popup downloads with no form, saved under the
-filename the server gives it:
+endpoints are public, so a link copied out of a listing or out of home's email
+downloads with no form, saved under the filename the server gives it:
 
 ```
 uv run fdb material "https://home.mindworking.eu/api/Public/Documents/<guid>"
@@ -310,6 +340,50 @@ the page opens.
 The token is kept in the browser's localStorage, which every Pages site
 under `marcrulo.github.io` shares. That is why it gets the Gists permission
 and nothing more.
+
+### A favorite's sales material
+
+A starred home's panel, and its entry in the Favorites list, link to its sales
+material - salgsopstilling first, each document named by what the PDF turned
+out to be. For Estate and Nybolig it is one link, *Salgsmateriale*, to the
+agent's own list of the documents: it opens in your browser with your login
+there (or sends you to log in and back), since those two show the list to a
+logged-in user only. home emails its material, so a home favorite gets none.
+
+The links are found by `fdb favorites-material`, run by the
+[`material.yml`](.github/workflows/material.yml) workflow. It reads the
+favorites Gist, looks up only the favorites that have **no links yet** - a home
+that has them is never asked about again - and writes the links to a second
+file in the same Gist, `finddatbolig-material.json`, which the site reads
+along with the list. A home that comes back with nothing (none published yet,
+a failed page) is tried again next time.
+
+It runs two ways:
+
+- **Every day**, as a job of the deploy workflow, for whatever is missing.
+- **When you star a home**, on a device that has a *start token*: the site
+  starts the workflow and checks the Gist every 20 seconds for a few minutes,
+  so the links appear a minute or two after the star. Without a start token,
+  the links come with the next daily run.
+
+To set it up:
+
+1. **Repository secret** (once): Settings → Secrets and variables → Actions →
+   New repository secret `FAVORITES_TOKEN`, holding a classic token with the
+   **gist** scope - a device token works, or make one just for this.
+2. **Start token** (per device, optional): Personal access tokens →
+   **Fine-grained tokens** → Generate new token. Repository access: *Only
+   select repositories* → FindDatBolig. Permissions: **Actions → Read and
+   write**, nothing else. Paste it in the setup box under *Favorites are on*.
+
+The start token is a second token on purpose. Starting a workflow takes write
+access to the repository, and a classic token can only be given that for every
+repository you have; a fine-grained one can be held to this repository's
+Actions alone. It cannot replace the first token, as fine-grained tokens
+cannot use Gists.
+
+Locally: `FAVORITES_TOKEN=... uv run fdb favorites-material --dry-run` looks
+the missing ones up and prints them without writing to the Gist.
 
 Open a home and its nearest stations are listed closest first, whichever system
 they belong to — that, and not the operator, is what decides which one you

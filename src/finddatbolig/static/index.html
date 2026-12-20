@@ -244,6 +244,14 @@
     </div>
     <div id="fav-setup-on" hidden>
       <p>Favorites are on for this device.</p>
+      <p>A new favorite gets its sales material in the daily run. To have it
+         within minutes, also paste a <strong>fine-grained</strong> token for
+         the <strong>FindDatBolig</strong> repository alone, with one
+         permission: <strong>Actions: Read and write</strong>. It can start
+         that repository's workflows and do nothing else.</p>
+      <input type="password" id="fav-start-token" autocomplete="off" spellcheck="false"
+             placeholder="github_pat_… (optional)" aria-label="Token that starts the lookup">
+      <button type="submit" class="fav-primary">Save</button>
       <button type="button" id="fav-turn-off">Turn off on this device</button>
     </div>
     <p id="fav-setup-msg" class="fav-setup-msg" aria-live="polite"></p>

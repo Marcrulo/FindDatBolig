@@ -110,6 +110,7 @@ const state = {
   keywords: false,    // has the sales text been fetched and attached?
   loadFailed: false,  // a data file did not arrive; do not blame the database
   favorites: null,    // starred homes; null on a device that is not whitelisted
+  material: {},       // a favorite's sales-material links, by case_id
   commute: null,      // meta.commute: the workplaces and when the times are for
   build: "",          // meta.build: which build the data files belong to
   commuteMode: "transit",   // how the commute is shown: transit, car or bike
@@ -1927,6 +1928,7 @@ function showDetail(caseId) {
       <p class="detail-addr">${esc(l.address || "")}, ${esc(l.zip_code || "")} ${esc(l.city || "")}
         &middot; <span class="addr-type">${esc(TYPE_NAMES[l.address_type] || l.address_type || "")}${
         l.energy_label ? ` ${energyLabel(l.energy_label)}` : ""}</span></p>
+      <div class="material" id="detail-material">${materialSection(l.case_id)}</div>
       <dl class="spec">
         <div><dt>Space</dt><dd>${spaceAndRooms(l)}</dd></div>
         <div><dt>Built</dt><dd>${esc(l.year_built || "—")}</dd></div>
@@ -1981,6 +1983,12 @@ function showDetail(caseId) {
    without it. */
 
 const FAVORITES_FILE = "finddatbolig-favorites.json";
+/* Written by the material workflow (src/finddatbolig/favorites.py), never by
+   the site: the links to each favorite's sales material, by case_id. */
+const MATERIAL_FILE = "finddatbolig-material.json";
+/* Where a new star starts that workflow. */
+const REPO = "Marcrulo/FindDatBolig";
+const MATERIAL_WORKFLOW = "material.yml";
 const GITHUB_API = "https://api.github.com";
 
 /* Namespaced: every Pages project on this account is one origin, and so
@@ -1989,6 +1997,11 @@ const FAV_TOKEN = "fdb.favorites.token";
 const FAV_GIST = "fdb.favorites.gist";
 const FAV_LIST = "fdb.favorites.list";
 const FAV_UNSAVED = "fdb.favorites.unsaved";
+/* Optional, and a second token on purpose: starting a workflow takes write
+   access to the repository, which a classic token only grants for every
+   repository at once. A fine-grained one can be held to this repository's
+   Actions - but cannot use Gists, so it cannot replace the first. */
+const FAV_START_TOKEN = "fdb.favorites.start-token";
 
 /* Enough to recognise a home in the list and get back to its listing, without
    copying all forty columns into a file meant to be read. */
@@ -2027,7 +2040,8 @@ async function github(path, token, options = {}) {
     err.status = r.status;
     throw err;
   }
-  return r.json();
+  // Starting a workflow answers 204, with nothing to read.
+  return r.status === 204 ? null : r.json();
 }
 
 /* The Gist is found by its file name rather than handed over by id, so a new
@@ -2053,6 +2067,8 @@ async function findFavoritesGist(token) {
 
 async function readFavoritesGist(token, id) {
   const gist = await github(`/gists/${id}`, token);
+  // The links the workflow has found come in the same answer.
+  state.material = readMaterial(gist);
   const file = gist.files && gist.files[FAVORITES_FILE];
   const list = file ? JSON.parse(file.content || "[]") : [];
   return Array.isArray(list) ? list : [];
@@ -2174,8 +2190,131 @@ function toggleFavorite(caseId) {
     const l = state.all.find(x => x.case_id === caseId);
     if (!l) return Promise.resolve();
     keepFavorites([...state.favorites, favoriteSnapshot(l)]);
+    // Only once the star is in the Gist: that is where the workflow reads it.
+    return saveFavorites().then(() => requestMaterial(caseId));
   }
   return saveFavorites();
+}
+
+/* ---------- a favorite's sales material ---------- */
+
+/* What the material workflow found, as the site may use it: an object of
+   entries, each with documents and an overlay link. Anything else - no file
+   yet, a file that does not parse - is no links, not a broken page. */
+function readMaterial(gist) {
+  const file = gist && gist.files && gist.files[MATERIAL_FILE];
+  if (!file) return {};
+  try {
+    const m = JSON.parse(file.content || "{}");
+    return m && typeof m === "object" && !Array.isArray(m) ? m : {};
+  } catch {
+    return {};
+  }
+}
+
+/* A new star starts the workflow, so its links come in a minute or two
+   rather than with the daily run - on a device with a start token. Without
+   one nothing is asked: the daily run finds the links, and the panel says
+   so. A start token GitHub refuses is reported once. */
+let materialStartRefused = false;
+
+async function requestMaterial(caseId) {
+  const token = stored(FAV_START_TOKEN);
+  if (!token || !favoritesOn() || state.material[caseId]) return;
+  try {
+    await github(`/repos/${REPO}/actions/workflows/${MATERIAL_WORKFLOW}/dispatches`, token, {
+      method: "POST",
+      body: JSON.stringify({ ref: "master" }),
+    });
+  } catch (err) {
+    console.warn("material:", err);
+    if (!materialStartRefused) {
+      materialStartRefused = true;
+      setStatus("Starred. Its sales material will be found in the daily run: GitHub "
+                + "refused this device's start token. Open the page with "
+                + "#favorites-setup to paste a new one.");
+    }
+    return;
+  }
+  watchMaterial();
+}
+
+/* The workflow writes to the Gist, not to this page, so after a star the page
+   looks again every 20 seconds until every favorite has its links - or for
+   five minutes, since some never will (home sends its material by email). */
+const MATERIAL_POLL_MS = 20 * 1000;
+const MATERIAL_WATCH_MS = 5 * 60 * 1000;
+let materialWatchUntil = 0;
+let materialTimer = 0;
+
+const watchingMaterial = () => Date.now() < materialWatchUntil;
+
+function watchMaterial() {
+  materialWatchUntil = Date.now() + MATERIAL_WATCH_MS;
+  renderFavorites();
+  if (!materialTimer) materialTimer = setTimeout(pollMaterial, MATERIAL_POLL_MS);
+}
+
+async function pollMaterial() {
+  materialTimer = 0;
+  const token = stored(FAV_TOKEN), id = stored(FAV_GIST);
+  if (!token || !id || !favoritesOn()) return;
+  try {
+    state.material = readMaterial(await github(`/gists/${id}`, token));
+  } catch (err) {
+    console.warn("material:", err);
+  }
+  const waiting = state.favorites.some(f => !state.material[f.case_id]);
+  if (waiting && watchingMaterial()) materialTimer = setTimeout(pollMaterial, MATERIAL_POLL_MS);
+  else materialWatchUntil = 0;
+  renderFavorites();
+}
+
+const KIND_NAMES = {
+  salgsopstilling: "Salgsopstilling",
+  tilstandsrapport: "Tilstandsrapport",
+  "visuel-tilstandsrapport": "Visuel tilstandsrapport",
+  elinstallationsrapport: "Elinstallationsrapport",
+  energimaerke: "Energimærke",
+};
+const KIND_ORDER = Object.keys(KIND_NAMES);
+const kindRank = d => {
+  const i = KIND_ORDER.indexOf(d.kind);
+  return i < 0 ? KIND_ORDER.length : i;
+};
+
+// The links come out of a file, so only a web address becomes a link.
+const webUrl = u => (/^https:\/\//i.test(String(u || "")) ? String(u) : null);
+
+/* A favorite's material as links: the salgsopstilling first, each named by
+   what the PDF turned out to be. Estate and Nybolig show theirs only to a
+   logged-in user, so for those it is one link to that list, which the
+   browser opens with its own login. */
+function materialLinks(caseId) {
+  if (!isFavorite(caseId)) return "";
+  const m = state.material[caseId];
+  if (!m) {
+    return `<p class="material-none">${watchingMaterial()
+      ? "Looking up the sales material…"
+      : "No sales material found yet. Favorites are looked up again every day."}</p>`;
+  }
+  const overlay = webUrl(m.overlay);
+  if (overlay) {
+    return `<a class="material-link" href="${esc(overlay)}" target="_blank" rel="noopener">Salgsmateriale</a>
+      <span class="material-note">opens at the agent, with your login there</span>`;
+  }
+  return [...(m.documents || [])]
+    .map((d, i) => ({ ...d, i }))
+    .sort((a, b) => kindRank(a) - kindRank(b) || a.i - b.i)
+    .filter(d => webUrl(d.url))
+    .map(d => `<a class="material-link" href="${esc(webUrl(d.url))}" target="_blank"
+      rel="noopener">${esc(KIND_NAMES[d.kind] || d.name || "Dokument")}</a>`)
+    .join("");
+}
+
+function materialSection(caseId) {
+  const links = materialLinks(caseId);
+  return links ? `<h2 class="eyebrow">Sales material</h2><div class="material-links">${links}</div>` : "";
 }
 
 /* Checks the token by using it: finding or making the Gist is the first thing
@@ -2204,10 +2343,36 @@ async function setupFavorites(raw) {
   return { ok: true, message: "Open a home and press the star to save it." };
 }
 
+/* Checked by reading the workflow it is for: a token GitHub does not know,
+   or one that cannot see this repository's Actions, is refused before it is
+   kept. Saving an empty box forgets the token. */
+async function setupStartToken(raw) {
+  const token = String(raw ?? "").trim();
+  if (!token) {
+    store(FAV_START_TOKEN, null);
+    return { ok: true, message: "New favorites get their sales material in the daily run." };
+  }
+  try {
+    await github(`/repos/${REPO}/actions/workflows/${MATERIAL_WORKFLOW}`, token);
+  } catch (err) {
+    return {
+      ok: false,
+      message: err.status === 401 ? "GitHub did not accept that token."
+        : err.status === 403 || err.status === 404
+          ? "That token cannot see the FindDatBolig repository's Actions."
+          : "Could not reach GitHub. Try again.",
+    };
+  }
+  store(FAV_START_TOKEN, token);
+  materialStartRefused = false;
+  return { ok: true, message: "A new favorite's sales material is now looked up straight away." };
+}
+
 function turnOffFavorites() {
   stickyStatus = "";
-  for (const key of [FAV_TOKEN, FAV_GIST, FAV_LIST, FAV_UNSAVED]) store(key, null);
+  for (const key of [FAV_TOKEN, FAV_GIST, FAV_LIST, FAV_UNSAVED, FAV_START_TOKEN]) store(key, null);
   state.favorites = null;
+  state.material = {};
   closeFavorites();
   renderFavorites();
 }
@@ -2242,6 +2407,9 @@ function renderFavorites() {
     star.title = pressed ? "Remove from favorites" : "Save to favorites";
   }
 
+  const material = document.getElementById("detail-material");
+  if (material && state.selected) material.innerHTML = materialSection(state.selected.case_id);
+
   paintFavoriteMarkers();
   if (!document.getElementById("favorites").hidden) renderFavoritesList();
 }
@@ -2257,6 +2425,7 @@ function renderFavoritesList() {
         <p class="fav-price">${kr(f.price)}</p>
         <p class="fav-addr">${esc(f.address || "")}, ${esc(f.zip_code || "")} ${esc(f.city || "")}</p>
         <p class="fav-addr">${num(f.housing_area)} m² &middot; ${num(f.rooms)} rooms</p>
+        <div class="fav-material material-links">${materialLinks(f.case_id)}</div>
         <div class="fav-actions">
           ${f.case_url ? `<a href="${esc(f.case_url)}" target="_blank" rel="noopener">Open at the agent</a>` : ""}
           <button class="fav-remove" data-id="${esc(f.case_id)}">Remove</button>
@@ -2309,12 +2478,16 @@ function openFavoritesSetup() {
   document.getElementById("fav-setup-off").hidden = on;
   document.getElementById("fav-setup-on").hidden = !on;
   document.getElementById("fav-setup-msg").textContent = "";
+  document.getElementById("fav-start-token").placeholder = stored(FAV_START_TOKEN)
+    ? "A token is saved - paste one to replace it"
+    : "github_pat_… (optional)";
   if (!on) document.getElementById("fav-token").focus();
 }
 
 function closeFavoritesSetup() {
   document.getElementById("fav-setup").hidden = true;
   document.getElementById("fav-token").value = "";
+  document.getElementById("fav-start-token").value = "";
 }
 
 /* The only way in: nothing on the page links here, so a visitor never sees a
@@ -2331,6 +2504,14 @@ function wireFavorites() {
   document.getElementById("fav-setup-form").onsubmit = async e => {
     e.preventDefault();
     msg.textContent = "Checking with GitHub…";
+    // With favorites on, the one box left to save is the start token.
+    if (favoritesOn()) {
+      const input = document.getElementById("fav-start-token");
+      const result = await setupStartToken(input.value);
+      msg.textContent = result.message;
+      if (result.ok) input.value = "";
+      return;
+    }
     const result = await setupFavorites(document.getElementById("fav-token").value);
     msg.textContent = result.message;
     if (result.ok) {

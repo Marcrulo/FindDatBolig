@@ -45,7 +45,7 @@ export function loadApp(exportNames) {
     querySelectorAll: () => ({ forEach() {} }),
     createElement: () => stubElement(),
     addEventListener() {},
-    body: { classList: { add() {}, remove() {}, toggle() {} } },
+    body: { classList: { add() {}, remove() {}, toggle() {} }, appendChild: n => n },
   };
   globalThis.window = globalThis;
   globalThis.location = { search: "" };
@@ -53,6 +53,8 @@ export function loadApp(exportNames) {
   globalThis.localStorage = { getItem: () => null, setItem() {} };
   globalThis.setTimeout = () => 0;
   globalThis.CSS = { escape: (s) => s };
+  // A wide screen, and one that never changes width.
+  globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
   globalThis.Option = function () {};
   /* Leaflet: anything you do to it returns something you can keep doing it to.
      Arithmetic included - Math.max(map.getZoom(), 15) has to get a number. */

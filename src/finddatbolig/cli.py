@@ -7,7 +7,7 @@ import datetime as dt
 import sys
 from pathlib import Path
 
-from . import build, commute, distances, flood, geo, ingest, material, noise
+from . import build, commute, distances, favorites, flood, geo, ingest, material, noise
 from .config import DATA_DIR, MUNICIPALITIES
 from .db import connect
 
@@ -149,6 +149,12 @@ def cmd_material(args) -> int:
         # one directory without colliding or being unidentifiable.
         stem = material.slug(f"{home['address']} {home['city']}")
 
+    import importlib.util
+
+    if importlib.util.find_spec("pypdf") is None:
+        print("fdb material: pypdf is not installed, so documents are named by "
+              "the agent's labels rather than read - `uv sync --extra material` "
+              "fixes that", file=sys.stderr)
     try:
         written = material.fetch(target, args.out, args.type, stem=stem)
     except material.GatedError as err:
@@ -164,6 +170,22 @@ def cmd_material(args) -> int:
     for path in written:
         print(f"  {path}")
     print(f"{len(written)} document(s) -> {args.out}")
+    return 0
+
+
+def cmd_favorites_material(args) -> int:
+    import os
+
+    token = os.environ.get("FAVORITES_TOKEN", "").strip()
+    if not token:
+        print("fdb favorites-material: set FAVORITES_TOKEN to the classic GitHub "
+              "token (gist scope) the site's favorites use", file=sys.stderr)
+        return 2
+    try:
+        favorites.update(token, dry_run=args.dry_run)
+    except favorites.FavoritesError as err:
+        print(f"fdb favorites-material: {err}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -319,9 +341,12 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser(
         "material",
         help="download a home's sales material (salgsopstilling etc.) as PDFs",
-        description="Fetch sales material from EDC, danbolig and RealMæglerne "
-                    "directly. home, Estate, Nybolig and LokalBolig put theirs "
-                    "behind a form or login and are reported as such.",
+        description="Fetch sales material from EDC, danbolig, LokalBolig and "
+                    "RealMæglerne directly, and from Estate and Nybolig with "
+                    "the cookies of your browser login (FDB_ESTATE_COOKIE, "
+                    "FDB_NYBOLIG_COOKIE). home emails its material after a "
+                    "form and is reported as such. Each PDF is named after "
+                    "what its contents show it to be.",
     )
     p.add_argument(
         "target",
@@ -339,10 +364,25 @@ def main(argv: list[str] | None = None) -> int:
         "--type",
         action="append",
         metavar="NAME",
-        help="only documents whose name contains NAME (case-insensitive); "
-             "repeatable. EDC names: " + ", ".join(material.EDC_DOCUMENT_TYPES),
+        help="only documents whose kind or label contains NAME "
+             "(case-insensitive); repeatable. Kinds: salgsopstilling, "
+             "tilstandsrapport, visuel-tilstandsrapport, "
+             "elinstallationsrapport, energimaerke",
     )
     p.set_defaults(func=cmd_material)
+
+    p = sub.add_parser(
+        "favorites-material",
+        help="find the sales material of the homes starred on the site",
+        description="Read the favorites Gist and, for each starred home that "
+                    "has no links yet, find its sales material and save the "
+                    "links in the same Gist for the site to show. Homes that "
+                    "already have links are not looked at. Needs "
+                    "FAVORITES_TOKEN: the classic token with the gist scope.",
+    )
+    p.add_argument("--dry-run", action="store_true",
+                   help="look the homes up but write nothing to the Gist")
+    p.set_defaults(func=cmd_favorites_material)
 
     p = sub.add_parser("serve", help="preview the built site")
     p.add_argument("--host", default="127.0.0.1")

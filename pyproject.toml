@@ -16,6 +16,9 @@ dependencies = [
 # back. Nothing on the weekly build's path imports it: the grid it writes is
 # bytes behind zlib, and the overlay is copied rather than opened.
 noise = ["pillow>=10"]
+# Only `fdb material` needs this, to read what each downloaded PDF is. Without
+# it the documents are named by the agent's labels.
+material = ["pypdf>=5"]
 
 [project.scripts]
 fdb = "finddatbolig.cli:main"
@@ -28,5 +31,6 @@ build-backend = "uv_build"
 dev = [
     "httpx>=0.28.1",
     "pillow>=10",
+    "pypdf>=5",
     "pytest>=9.1.1",
 ]

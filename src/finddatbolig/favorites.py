@@ -1,0 +1,160 @@
+"""Sales material for the homes starred on the site.
+
+The site keeps its favorites in a secret Gist (see the favorites section of
+static/app.js). This reads that list and writes, into a second file of the
+same Gist, the links to each favorite's sales material - which the site then
+shows on the home. A separate file, so this never rewrites the list the site
+is editing, and the site never rewrites what this found.
+
+Only favorites without links are looked up: a home that has them is never
+asked about again. One that came back empty - an agent that gates its material,
+a listing with none published yet, a page that failed - stays without, and is
+tried again next time. Unstarred homes drop out of the file.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from datetime import datetime, timezone
+from typing import Callable
+
+import httpx
+
+from . import material
+
+# The names the site finds them by, so they are a contract with app.js.
+FAVORITES_FILE = "finddatbolig-favorites.json"
+MATERIAL_FILE = "finddatbolig-material.json"
+
+GITHUB_API = "https://api.github.com"
+# Between two homes, so a run with many new favorites does not hammer an agent
+# that several of them share.
+PAUSE_SECONDS = 2.0
+
+
+class FavoritesError(RuntimeError):
+    """The favorites Gist cannot be reached or read."""
+
+
+def _github(token: str) -> httpx.Client:
+    return httpx.Client(
+        base_url=GITHUB_API,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "FindDatBolig",
+        },
+        timeout=60,
+    )
+
+
+def _ok(resp: httpx.Response, what: str) -> httpx.Response:
+    if resp.status_code in (401, 403):
+        raise FavoritesError(
+            f"GitHub refused the token while {what} ({resp.status_code}); it "
+            "has to be a classic token with the gist scope"
+        )
+    if resp.is_error:
+        raise FavoritesError(f"GitHub answered {resp.status_code} while {what}")
+    return resp
+
+
+def find_gist(gh: httpx.Client) -> str:
+    """The favorites Gist's id, found by its file name as the site does."""
+    page = 1
+    while True:
+        gists = _ok(gh.get("/gists", params={"per_page": 100, "page": page}),
+                    "listing Gists").json()
+        for g in gists:
+            if FAVORITES_FILE in (g.get("files") or {}):
+                return g["id"]
+        if len(gists) < 100:
+            raise FavoritesError(
+                f"no Gist holds {FAVORITES_FILE}; star a home on the site first"
+            )
+        page += 1
+
+
+def _file_json(gh: httpx.Client, gist: dict, name: str, default):
+    file = (gist.get("files") or {}).get(name)
+    if not file:
+        return default
+    content = file.get("content") or ""
+    # GitHub cuts a file over a megabyte short in the Gist itself.
+    if file.get("truncated"):
+        content = _ok(gh.get(file["raw_url"]), f"reading {name}").text
+    try:
+        return json.loads(content or "null") or default
+    except json.JSONDecodeError:
+        raise FavoritesError(f"{name} in the Gist is not valid JSON")
+
+
+def missing(favorites: list[dict], found: dict) -> list[dict]:
+    """The favorites that have no links yet, newest star last."""
+    return [f for f in favorites if f.get("case_id") and f["case_id"] not in found]
+
+
+def update(
+    token: str,
+    *,
+    dry_run: bool = False,
+    pause: float = PAUSE_SECONDS,
+    lookup: Callable[[str], dict] = material.links,
+    log: Callable[[str], None] = print,
+) -> dict:
+    """Look up the sales material of every favorite that has none, and save it.
+
+    Returns the material file as it now stands, `{case_id: entry}`. With
+    `dry_run`, nothing is written to the Gist.
+    """
+    with _github(token) as gh:
+        gist_id = find_gist(gh)
+        gist = _ok(gh.get(f"/gists/{gist_id}"), "reading the favorites Gist").json()
+        favorites = _file_json(gh, gist, FAVORITES_FILE, [])
+        before = _file_json(gh, gist, MATERIAL_FILE, {})
+
+        starred = {f.get("case_id") for f in favorites}
+        found = {cid: entry for cid, entry in before.items() if cid in starred}
+        todo = missing(favorites, found)
+        log(f"{len(favorites)} favorite(s), {len(found)} with links, "
+            f"{len(todo)} to look up")
+
+        for i, fav in enumerate(todo):
+            if i and pause:
+                time.sleep(pause)
+            where = f"{fav.get('address') or fav['case_id']}"
+            url = fav.get("case_url")
+            if not url:
+                log(f"  {where}: no link to the agent, skipped")
+                continue
+            try:
+                got = lookup(url)
+            except material.GatedError as err:
+                log(f"  {where}: gated - {err}")
+                continue
+            except (material.MaterialError, httpx.HTTPError) as err:
+                log(f"  {where}: failed, will try again next time - {err}")
+                continue
+            if not got["documents"] and not got["overlay"]:
+                log(f"  {where}: no documents published yet")
+                continue
+            found[fav["case_id"]] = {
+                **got,
+                "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            }
+            kinds = [d["kind"] or d["name"] for d in got["documents"]]
+            log(f"  {where}: " + (", ".join(kinds) if kinds else "overlay link"))
+
+        if found == before:
+            log("nothing new to save")
+        elif dry_run:
+            log("dry run: the Gist is left as it was")
+        else:
+            # Only this file goes in the PATCH, so the favorites list - which
+            # the site may be saving right now - is left alone.
+            _ok(gh.patch(f"/gists/{gist_id}", json={"files": {MATERIAL_FILE: {
+                "content": json.dumps(found, indent=2, ensure_ascii=False, sort_keys=True),
+            }}}), "saving the material links")
+            log(f"saved links for {len(found)} favorite(s)")
+        return found

@@ -32,8 +32,8 @@ const star = (id, extra = {}) => ({
 /* GitHub, as far as the app can see it: a token it accepts, and the Gists
    that token owns. `down` makes every call fail the way a dropped connection
    does, before any answer. */
-function fakeGitHub({ token = "good", gists = [] } = {}) {
-  const hub = { gists: new Map(), calls: [], down: false, token };
+function fakeGitHub({ token = "good", gists = [], startToken = "start" } = {}) {
+  const hub = { gists: new Map(), calls: [], down: false, token, started: [] };
   for (const g of gists) hub.gists.set(g.id, structuredClone(g));
   let made = 0;
   const reply = (status, body) =>
@@ -46,10 +46,23 @@ function fakeGitHub({ token = "good", gists = [] } = {}) {
     if (u.host !== "api.github.com") return reply(200, { type: "FeatureCollection", features: [] });
     hub.calls.push(`${method} ${u.pathname}${u.search}`);
     if (hub.down) throw new TypeError("Failed to fetch");
+    const body = options.body ? JSON.parse(options.body) : null;
+    // The repository's Actions answer the start token, not the Gist one.
+    const actions = u.pathname.match(/^\/repos\/([^/]+\/[^/]+)\/actions\/workflows\/([^/]+)(\/dispatches)?$/);
+    if (actions && (options.headers || {}).Authorization !== `Bearer ${startToken}`) {
+      return reply(401, { message: "Bad credentials" });
+    }
+    if (actions && !actions[3] && method === "GET") return reply(200, { path: actions[2] });
+    const dispatch = actions && actions[3] ? actions : null;
+    if (dispatch && method === "POST") {
+      // What the workflow will see when it reads the favorites Gist.
+      hub.started.push({ repo: dispatch[1], workflow: dispatch[2], ref: body.ref,
+                         favorites: hub.favorites().map(f => f.case_id) });
+      return reply(204, null);
+    }
     if ((options.headers || {}).Authorization !== `Bearer ${hub.token}`) {
       return reply(401, { message: "Bad credentials" });
     }
-    const body = options.body ? JSON.parse(options.body) : null;
 
     if (u.pathname === "/gists" && method === "GET") {
       const per = +u.searchParams.get("per_page") || 30;
@@ -83,8 +96,14 @@ function fakeGitHub({ token = "good", gists = [] } = {}) {
   return hub;
 }
 
-const gistWith = (list, id = "g1") =>
-  ({ id, public: false, files: { [FILE]: { content: JSON.stringify(list) } } });
+const gistWith = (list, id = "g1", material = null) =>
+  ({ id, public: false, files: {
+    [FILE]: { content: JSON.stringify(list) },
+    // The material workflow's file, beside the list in the same Gist.
+    ...(material ? { [MATERIAL]: { content: JSON.stringify(material) } } : {}),
+  } });
+
+const MATERIAL = "finddatbolig-material.json";
 
 function memoryStorage(initial = {}) {
   const data = new Map(Object.entries(initial));
@@ -100,7 +119,7 @@ function memoryStorage(initial = {}) {
    map. Storage and GitHub can be passed in, so a second boot is the same
    device coming back next week. */
 function boot({ hub = fakeGitHub(), storage = memoryStorage(), homes = HOMES } = {}) {
-  const app = loadApp(["state", "favoriteSnapshot", "startFavorites", "setupFavorites",
+  const app = loadApp(["state", "favoriteSnapshot", "startFavorites", "setupFavorites", "setupStartToken",
                        "toggleFavorite", "isFavorite", "turnOffFavorites", "showDetail", "load",
                        "openFavorites", "favoritesHashChanged"]);
   globalThis.fetch = hub.fetch;
@@ -112,6 +131,8 @@ function boot({ hub = fakeGitHub(), storage = memoryStorage(), homes = HOMES } =
 // A device that was set up earlier: it has a token and knows its Gist.
 const whitelisted = (extra = {}) =>
   memoryStorage({ "fdb.favorites.token": "good", "fdb.favorites.gist": "g1", ...extra });
+// ...and has the optional token that starts the material workflow.
+const canStart = (extra = {}) => whitelisted({ "fdb.favorites.start-token": "start", ...extra });
 
 const tests = {
   /* ---------- the whitelist ---------- */
@@ -360,6 +381,151 @@ const tests = {
     await app.load();
     assert.strictEqual(dom("status").hidden, false, "the reason was wiped by the query");
     assert.match(String(dom("status").innerHTML), /token/i, "a different message replaced it");
+  },
+
+  /* ---------- a favorite's sales material ---------- */
+
+  async "starring a home starts the material workflow once the star is saved"() {
+    const hub = fakeGitHub({ gists: [gistWith([])] });
+    const { app } = boot({ hub, storage: canStart() });
+    await app.startFavorites();
+    app.showDetail("a");
+    await app.toggleFavorite("a");
+    assert.strictEqual(hub.started.length, 1, "the workflow was not started");
+    const run = hub.started[0];
+    assert.deepStrictEqual([run.repo, run.workflow, run.ref],
+                           ["Marcrulo/FindDatBolig", "material.yml", "master"]);
+    assert.deepStrictEqual(run.favorites, ["a"], "started before the star reached the Gist");
+    // The open home says the lookup is under way until the links come.
+    assert.match(String(dom("detail-material").innerHTML), /Looking up the sales material/);
+  },
+
+  async "unstarring starts nothing"() {
+    const hub = fakeGitHub({ gists: [gistWith([star("a")])] });
+    const { app } = boot({ hub, storage: canStart() });
+    await app.startFavorites();
+    await app.toggleFavorite("a");
+    assert.strictEqual(hub.started.length, 0);
+  },
+
+  async "a home that already has its links is not looked up again"() {
+    const material = { a: { documents: [], overlay: "https://www.nybolig.dk/login/user/downloadsalesmaterials?x=1" } };
+    // Starred before on another device, unstarred here, and starred again.
+    const hub = fakeGitHub({ gists: [gistWith([star("a")], "g1", material)] });
+    const { app } = boot({ hub, storage: canStart() });
+    await app.startFavorites();
+    await app.toggleFavorite("a");
+    await app.toggleFavorite("a");
+    assert.strictEqual(hub.started.length, 0, "started a lookup for a home with links");
+  },
+
+  async "without a start token a star asks for no lookup, and the panel says when"() {
+    const hub = fakeGitHub({ gists: [gistWith([])] });
+    const { app } = boot({ hub, storage: whitelisted() });
+    await app.startFavorites();
+    app.showDetail("a");
+    dom("status").innerHTML = "";
+    await app.toggleFavorite("a");
+    assert.deepStrictEqual(hub.favorites().map(f => f.case_id), ["a"]);
+    assert.ok(!hub.calls.some(c => c.includes("/actions/")), "asked GitHub's Actions anyway");
+    assert.strictEqual(String(dom("status").innerHTML), "", "complained about a missing token");
+    assert.match(String(dom("detail-material").innerHTML), /every day/);
+  },
+
+  async "a start token GitHub refuses still stars, and says so once"() {
+    const hub = fakeGitHub({ gists: [gistWith([])] });
+    const { app } = boot({ hub, storage: canStart({ "fdb.favorites.start-token": "revoked" }) });
+    await app.startFavorites();
+    dom("status").innerHTML = "";
+    await app.toggleFavorite("a");
+    assert.deepStrictEqual(hub.favorites().map(f => f.case_id), ["a"], "the star was lost");
+    assert.match(String(dom("status").innerHTML), /start token/);
+    dom("status").innerHTML = "";
+    await app.toggleFavorite("b");
+    assert.strictEqual(String(dom("status").innerHTML), "", "said it again for the next star");
+  },
+
+  async "a favorite shows its documents by kind, the salgsopstilling first"() {
+    const material = { a: { overlay: null, documents: [
+      { kind: "energimaerke", name: "Salgsopstilling", url: "https://x.mindworking.eu/1" },
+      { kind: null, name: "Bilag", url: "https://x.mindworking.eu/2" },
+      { kind: "salgsopstilling", name: "Tilstandsrapport", url: "https://x.mindworking.eu/3" },
+    ] } };
+    const hub = fakeGitHub({ gists: [gistWith([star("a")], "g1", material)] });
+    const { app } = boot({ hub, storage: whitelisted() });
+    await app.startFavorites();
+    app.showDetail("a");
+    const html = String(dom("detail").innerHTML);
+    const names = [...html.matchAll(/class="material-link"[^>]*>([^<]+)</g)].map(m => m[1].trim());
+    // Named by what the PDF is, not by the agent's label; unknown keeps its label.
+    assert.deepStrictEqual(names, ["Salgsopstilling", "Energimærke", "Bilag"]);
+    assert.ok(html.indexOf("mindworking.eu/3") < html.indexOf("mindworking.eu/1"));
+  },
+
+  async "an Estate or Nybolig favorite links to the agent's document list"() {
+    const overlay = "https://www.nybolig.dk/login/user/downloadsalesmaterials?ctxName=DownloadSalesMaterials&ctxParameters=SUNhc2U6ODA4MTkz";
+    const hub = fakeGitHub({ gists: [gistWith([star("a")], "g1", { a: { documents: [], overlay } })] });
+    const { app } = boot({ hub, storage: whitelisted() });
+    await app.startFavorites();
+    app.showDetail("a");
+    const html = String(dom("detail").innerHTML);
+    assert.ok(html.includes(`href="${overlay.replace(/&/g, "&amp;")}"`), "no link to the list");
+    assert.match(html, /your login/);
+  },
+
+  async "a home that is not a favorite shows no material"() {
+    const material = { b: { overlay: null, documents: [
+      { kind: "salgsopstilling", name: "x", url: "https://x.mindworking.eu/1" }] } };
+    const hub = fakeGitHub({ gists: [gistWith([star("a")], "g1", material)] });
+    const { app } = boot({ hub, storage: whitelisted() });
+    await app.startFavorites();
+    app.showDetail("b");
+    assert.ok(!String(dom("detail").innerHTML).includes("material-link"));
+  },
+
+  async "only web addresses from the material file become links"() {
+    const material = { a: { overlay: null, documents: [
+      { kind: "salgsopstilling", name: "x", url: "javascript:alert(1)" },
+      { kind: "tilstandsrapport", name: '<img src=x onerror="alert(1)">', url: "https://x.mindworking.eu/2" },
+      { kind: null, name: '<img src=x onerror="alert(1)">', url: "https://x.mindworking.eu/3" },
+    ] } };
+    const hub = fakeGitHub({ gists: [gistWith([star("a")], "g1", material)] });
+    const { app } = boot({ hub, storage: whitelisted() });
+    await app.startFavorites();
+    app.showDetail("a");
+    const html = String(dom("detail").innerHTML);
+    assert.ok(!html.includes("javascript:"), "linked a script address");
+    assert.ok(!html.includes("<img src=x"), "unescaped markup");
+  },
+
+  async "a material file that does not parse is no links, not a broken page"() {
+    const gist = gistWith([star("a")]);
+    gist.files[MATERIAL] = { content: "{ not json" };
+    const { app } = boot({ hub: fakeGitHub({ gists: [gist] }), storage: whitelisted() });
+    await app.startFavorites();
+    app.showDetail("a");
+    assert.match(String(dom("detail").innerHTML), /No sales material found yet/);
+  },
+
+  async "a start token is kept once GitHub shows it the workflow"() {
+    const { app, storage } = boot({ hub: fakeGitHub({ gists: [gistWith([])] }),
+                                    storage: whitelisted() });
+    await app.startFavorites();
+    const refused = await app.setupStartToken("wrong");
+    assert.strictEqual(refused.ok, false);
+    assert.strictEqual(storage.getItem("fdb.favorites.start-token"), null, "kept a bad token");
+    assert.strictEqual((await app.setupStartToken(" start ")).ok, true);
+    assert.strictEqual(storage.getItem("fdb.favorites.start-token"), "start");
+    // An empty box forgets it.
+    assert.strictEqual((await app.setupStartToken("")).ok, true);
+    assert.strictEqual(storage.getItem("fdb.favorites.start-token"), null);
+  },
+
+  async "turning favorites off forgets the start token too"() {
+    const { app, storage } = boot({ hub: fakeGitHub({ gists: [gistWith([])] }), storage: canStart() });
+    await app.startFavorites();
+    app.turnOffFavorites();
+    assert.strictEqual(storage.getItem("fdb.favorites.start-token"), null);
   },
 
   async "the list escapes what came from outside"() {

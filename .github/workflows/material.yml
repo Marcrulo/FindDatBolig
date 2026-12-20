@@ -1,0 +1,40 @@
+# Find the sales material of the homes starred on the site.
+#
+# Started two ways: by the site, the moment a home is starred (a
+# workflow_dispatch through GitHub's API, with the device's own token), and by
+# the daily run in deploy.yml, which catches whatever a start missed. Either
+# way it looks up every favorite that has no links yet - never one that has -
+# and writes the links into the favorites Gist for the site to show.
+#
+# Needs the repository secret FAVORITES_TOKEN: a classic token with the gist
+# scope, as the site's favorites use. GITHUB_TOKEN cannot reach Gists.
+name: Sales material for favorites
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      FAVORITES_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  material:
+    runs-on: ubuntu-latest
+    # One run at a time, so two never write the Gist over each other. Starring
+    # three homes quickly queues one run and drops the one in between - which
+    # loses nothing, since every run looks up every favorite still without
+    # links, not just the one that started it.
+    concurrency:
+      group: material
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v10.0.1
+      # pypdf, to read what each document is.
+      - run: uv sync --frozen --extra material
+      - run: uv run fdb favorites-material
+        env:
+          FAVORITES_TOKEN: ${{ secrets.FAVORITES_TOKEN }}
