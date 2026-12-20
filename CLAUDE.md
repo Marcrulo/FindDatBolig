@@ -1,0 +1,1 @@
+The user is an IT consultant who works with improving real estate agencies with their websites. This involves figuring out how to best make data accessible to users.
