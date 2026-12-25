@@ -88,6 +88,9 @@ body {
 /* Collapsing is a grid-column change, so the map simply takes the space. */
 body.filters-collapsed { grid-template-columns: 0 1fr; }
 body.filters-collapsed #filters { display: none; }
+/* With the filters out of the flow, the map would be auto-placed into the
+   first track - the one just collapsed to nothing - and the page go dark. */
+body.filters-collapsed main { grid-column: 2; }
 
 .reopen {
   position: absolute;
