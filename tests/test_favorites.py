@@ -282,3 +282,122 @@ def test_a_second_look_that_fails_keeps_the_links(github):
 
     run(lookup)
     assert hub.patches == []
+
+
+# --- Nybolig and Estate: documents with a session, the list without --------------
+
+NYBOLIG = "https://www.nybolig.dk/villa/1"
+LIST = {"documents": [], "overlay": "https://www.nybolig.dk/login/user/downloadsalesmaterials?x=1"}
+
+
+def _nybolig_links(monkeypatch, overlay_response):
+    from test_material import COOKIE, LISTING, SALGSOPSTILLING, _nybolig
+
+    monkeypatch.setenv("FDB_NYBOLIG_COOKIE", COOKIE)
+    seen = []
+    site = _nybolig(overlay_response, seen)._transport.handler
+
+    def handler(request):
+        if "mindworking.eu" in request.url.host:
+            assert "cookie" not in request.headers
+            return httpx.Response(200, content=SALGSOPSTILLING)
+        return site(request)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        return material.links(LISTING, client=client), seen
+
+
+def test_nybolig_gives_its_documents_with_a_session(monkeypatch):
+    from test_material import OVERLAY
+
+    got, _ = _nybolig_links(monkeypatch, httpx.Response(200, text=OVERLAY))
+    assert got["overlay"] is None and got["site"] == "Nybolig"
+    assert got["documents"][0]["kind"] == "salgsopstilling"
+    assert "mindworking.eu" in got["documents"][0]["url"]
+
+
+@pytest.mark.parametrize("response, over", [
+    (httpx.Response(302, headers={"location": "/login"}), True),
+    (httpx.Response(429), True),
+    (httpx.Response(200, text="<p>none</p>"), False),
+])
+def test_a_session_that_does_not_work_falls_back_to_the_list(monkeypatch, response, over):
+    got, seen = _nybolig_links(monkeypatch, response)
+    assert got["documents"] == [] and material.OVERLAY_PATH in got["overlay"]
+    assert got["session_over"] is over and got["session_error"]
+    assert sum(material.OVERLAY_PATH in str(r.url) for r in seen) == 1
+
+
+def test_a_list_link_becomes_documents_once_there_is_a_session(github, monkeypatch):
+    monkeypatch.delenv("FDB_NYBOLIG_COOKIE", raising=False)
+    hub = github([star("1", url=NYBOLIG)], found={"1": LIST})
+    asked = []
+    run(lambda url: asked.append(url) or DOCS)
+    assert asked == []
+    monkeypatch.setenv("FDB_NYBOLIG_COOKIE", "a=1")
+    run(lambda url: asked.append(url) or DOCS)
+    assert asked == [NYBOLIG]
+    assert hub.material()["1"]["documents"] == DOCS["documents"]
+
+
+def test_a_session_that_has_run_out_is_used_once_per_run(github, monkeypatch):
+    monkeypatch.setenv("FDB_NYBOLIG_COOKIE", "a=1")
+    hub = github([star("1", url=NYBOLIG), star("2", url=NYBOLIG), star("3", url=NYBOLIG)],
+                 found={"1": LIST, "2": LIST})
+    calls = []
+
+    def lookup(url, session=True):
+        calls.append(session)
+        return {**LIST, "session_error": "run out", "session_over": True} if session else LIST
+
+    run(lookup)
+    # 1 finds out; 2 keeps its link unasked; 3, new, gets its link without it.
+    assert calls == [True, False]
+    saved = hub.material()
+    assert saved["1"] == LIST and saved["2"] == LIST
+    assert saved["3"]["overlay"] and "session_error" not in saved["3"]
+
+
+def test_a_rate_limited_agent_is_not_asked_again_in_the_run(github, monkeypatch):
+    monkeypatch.setenv("FDB_NYBOLIG_COOKIE", "a=1")
+    github([star("1", url=NYBOLIG), star("2", url=NYBOLIG), star("3")])
+    asked = []
+
+    def lookup(url):
+        asked.append(url)
+        if url == NYBOLIG:
+            raise material.RateLimitedError("429")
+        return DOCS
+
+    run(lookup)
+    assert asked == [NYBOLIG, "https://www.edc.dk/sag/?sagsnr=3"]
+
+
+def test_an_empty_list_is_not_read_again_at_every_star(github, monkeypatch):
+    monkeypatch.setenv("FDB_NYBOLIG_COOKIE", "a=1")
+    github([star("1", url=NYBOLIG)])
+    asked = []
+    for _ in range(2):
+        run(lambda url: asked.append(url) or
+            {**LIST, "session_error": "none", "session_over": False})
+    assert len(asked) == 1
+
+
+def test_documents_are_never_traded_for_the_list(github, monkeypatch):
+    had = {**UNNAMED, "site": "Nybolig"}
+    hub = github([star("1", url=NYBOLIG)], found={"1": had})
+    monkeypatch.delenv("FDB_NYBOLIG_COOKIE", raising=False)
+    run(lambda url: pytest.fail("asked without a session"))
+    monkeypatch.setenv("FDB_NYBOLIG_COOKIE", "a=1")
+    run(lambda url: LIST)
+    assert hub.patches == []
+
+
+def test_a_rate_limit_on_the_list_stops_that_agent_too(github, monkeypatch):
+    monkeypatch.setenv("FDB_NYBOLIG_COOKIE", "a=1")
+    hub = github([star("1", url=NYBOLIG), star("2", url=NYBOLIG)])
+    asked = []
+    run(lambda url: asked.append(url) or {**LIST, "session_error": "429",
+                                          "session_over": True, "rate_limited": True})
+    assert asked == [NYBOLIG]
+    assert set(hub.material()["1"]) == {"documents", "overlay", "checked_at"}

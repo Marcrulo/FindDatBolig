@@ -8,7 +8,8 @@ is editing, and the site never rewrites what this found.
 
 Only favorites without links are looked up: a home that has them is never
 asked about again - unless classify has since learned to name a document it
-could not (see `outdated`). One that came back empty - an agent that gates its material,
+could not (see `outdated`), or a login session has turned up for an agent
+whose documents could only be linked to as a list (see `listable`). One that came back empty - an agent that gates its material,
 a listing with none published yet, a page that failed - gets a reason instead,
 for the site to show, and is tried again next time. Unstarred homes drop out
 of the file.
@@ -18,7 +19,7 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 import httpx
@@ -37,6 +38,9 @@ LISTINGS_URL = "https://marcrulo.github.io/FindDatBolig/data/listings.json"
 # Between two homes, so a run with many new favorites does not hammer an agent
 # that several of them share.
 PAUSE_SECONDS = 2.0
+# How long a list that a working session could not read is left alone. A star
+# starts a run, so without this each star would ask the agent again.
+RELIST_AFTER = timedelta(hours=20)
 
 
 class FavoritesError(RuntimeError):
@@ -122,15 +126,36 @@ def outdated(entry: dict | None) -> bool:
     current version and is left alone."""
     if not entry or (entry.get("classifier") or 1) >= material.CLASSIFIER_VERSION:
         return False
+    if entry.get("site") and not _has_session(entry["site"]):
+        return False  # only a login could give a better answer
     kinds = [d.get("kind") for d in entry.get("documents") or []]
     return None in kinds or len(set(kinds)) < len(kinds)
 
 
+def _has_session(name: str) -> bool:
+    return any(p.name == name and p.has_session() for p in material.PROVIDERS)
+
+
+def listable(entry: dict | None) -> bool:
+    """Only a link to the agent's login-only list, though there now is a
+    session that can read the documents out of it."""
+    if not entry or entry.get("documents") or not entry.get("overlay"):
+        return False
+    provider = material.provider_for(entry["overlay"])
+    if not provider or not provider.has_session():
+        return False
+    tried = entry.get("tried_at")
+    return not tried or (
+        datetime.now(timezone.utc) - datetime.fromisoformat(tried) >= RELIST_AFTER)
+
+
 def missing(favorites: list[dict], found: dict) -> list[dict]:
-    """The favorites that have no links yet, or unnamed documents from an
-    older classify, newest star last."""
-    return [f for f in favorites if f.get("case_id")
-            and (not has_links(found.get(f["case_id"])) or outdated(found.get(f["case_id"])))]
+    """The favorites that have no links yet, unnamed documents from an older
+    classify, or a list a session can now read, newest star last."""
+    def wanted(entry):
+        return not has_links(entry) or outdated(entry) or listable(entry)
+
+    return [f for f in favorites if f.get("case_id") and wanted(found.get(f["case_id"]))]
 
 
 def reason(url: str | None, err: Exception | None = None) -> str:
@@ -181,17 +206,40 @@ def update(
             f"{len(todo)} to look up")
 
         now = links_now() if todo else {}
+        limited: set[str] = set()  # agents that answered 429: not asked again
+        over: set[str] = set()     # agents whose session is of no more use
         for i, fav in enumerate(todo):
             if i and pause:
                 time.sleep(pause)
             where = f"{fav.get('address') or fav['case_id']}"
             url = now.get(fav["case_id"]) or fav.get("case_url")
+            provider = material.provider_for(url) if url else None
+            agent = provider.name if provider else None
+            had = found.get(fav["case_id"])
+            if agent in limited or (agent in over and has_links(had)):
+                log(f"  {where}: left for next time")
+                continue
             got, err = None, None
             if url:
                 try:
-                    got = lookup(url)
+                    got = lookup(url, session=False) if agent in over else lookup(url)
                 except (material.MaterialError, httpx.HTTPError) as e:
                     err = e
+                    if isinstance(e, material.RateLimitedError):
+                        limited.add(agent)
+            if got and "session_error" in got:
+                got = dict(got)
+                log(f"  {where}: documents not listed - {got.pop('session_error')}")
+                if got.pop("rate_limited", False):
+                    limited.add(agent)
+                if got.pop("session_over", False):
+                    over.add(agent)
+                    if has_links(had):
+                        continue
+                else:
+                    got["tried_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            if got and not got["documents"] and (had or {}).get("documents"):
+                got = None  # never trade documents for a link to their list
             if got and (got["documents"] or got["overlay"]):
                 found[fav["case_id"]] = {
                     **got,

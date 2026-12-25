@@ -345,10 +345,11 @@ and nothing more.
 
 A starred home's panel, and its entry in the Favorites list, link to its sales
 material - salgsopstilling first, each document named by what the PDF turned
-out to be. For Estate and Nybolig it is one link, *Salgsmateriale*, to the
-agent's own list of the documents: it opens in your browser with your login
-there (or sends you to log in and back), since those two show the list to a
-logged-in user only. home emails its material, so a home favorite gets none.
+out to be. Estate and Nybolig show their list of documents to a logged-in user
+only. With a login session (below) their documents are linked like the rest;
+without one, or once it has run out, a new favorite gets a single link,
+*Salgsmateriale*, to the agent's own list, which opens with your login in the
+browser. Documents already found stay: their links are public. home emails its material, so a home favorite gets none.
 
 The links are found by `fdb favorites-material`, run by the
 [`material.yml`](.github/workflows/material.yml) workflow. It reads the
@@ -375,6 +376,15 @@ To set it up:
    **Fine-grained tokens** → Generate new token. Repository access: *Only
    select repositories* → FindDatBolig. Permissions: **Actions → Read and
    write**, nothing else. Paste it in the setup box under *Favorites are on*.
+
+3. **Nybolig and Estate sessions** (optional): the cookies described under
+   [Estate and Nybolig](#estate-and-nybolig-with-your-browser-login), as
+   `FDB_NYBOLIG_COOKIE` and `FDB_ESTATE_COOKIE` - either set when running
+   `fdb favorites-material` on your own machine, which keeps the login there,
+   or as repository secrets, which makes it automatic but leaves a live login
+   with GitHub. Favorites that only had the *Salgsmateriale* link get their
+   documents on the next run. Renew the cookies when the run's log says the
+   session has run out.
 
 The start token is a second token on purpose. Starting a workflow takes write
 access to the repository, and a classic token can only be given that for every

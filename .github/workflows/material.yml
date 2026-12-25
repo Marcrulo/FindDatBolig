@@ -8,6 +8,8 @@
 #
 # Needs the repository secret FAVORITES_TOKEN: a classic token with the gist
 # scope, as the site's favorites use. GITHUB_TOKEN cannot reach Gists.
+# Optional: FDB_NYBOLIG_COOKIE and FDB_ESTATE_COOKIE, a login session for each,
+# to link to their documents one by one rather than to the agent's list.
 name: Sales material for favorites
 
 on:
@@ -16,6 +18,10 @@ on:
     secrets:
       FAVORITES_TOKEN:
         required: true
+      FDB_NYBOLIG_COOKIE:
+        required: false
+      FDB_ESTATE_COOKIE:
+        required: false
 
 permissions:
   contents: read
@@ -38,3 +44,5 @@ jobs:
       - run: uv run fdb favorites-material
         env:
           FAVORITES_TOKEN: ${{ secrets.FAVORITES_TOKEN }}
+          FDB_NYBOLIG_COOKIE: ${{ secrets.FDB_NYBOLIG_COOKIE }}
+          FDB_ESTATE_COOKIE: ${{ secrets.FDB_ESTATE_COOKIE }}

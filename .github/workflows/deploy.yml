@@ -100,3 +100,5 @@ jobs:
     uses: ./.github/workflows/material.yml
     secrets:
       FAVORITES_TOKEN: ${{ secrets.FAVORITES_TOKEN }}
+      FDB_NYBOLIG_COOKIE: ${{ secrets.FDB_NYBOLIG_COOKIE }}
+      FDB_ESTATE_COOKIE: ${{ secrets.FDB_ESTATE_COOKIE }}

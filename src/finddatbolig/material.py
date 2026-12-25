@@ -78,6 +78,10 @@ class GatedError(MaterialError):
     was to avoid."""
 
 
+class RateLimitedError(MaterialError):
+    """The agent answered 429: nothing more should be asked of it for now."""
+
+
 # --------------------------------------------------------------------------
 # EDC - its own open document endpoint.
 # --------------------------------------------------------------------------
@@ -485,7 +489,7 @@ def _check_rate_limit(resp: httpx.Response, site: str) -> None:
     """Stop at a 429 - a retry would only restart the agent's timer."""
     if resp.status_code == 429:
         wait = resp.headers.get("retry-after")
-        raise MaterialError(
+        raise RateLimitedError(
             f"{site} is rate-limiting this session"
             + (f" (retry after {wait}s)" if wait else "")
             + "; wait before trying again, as each try restarts the timer"
@@ -546,43 +550,52 @@ def _logged_in(site: str, env: str) -> Callable[[httpx.Client, str], list[Docume
     they never reach the document host. Nothing is retried: a 429 or a session
     that has run out stops it, so it cannot get the account rate-limited.
     """
-    login = (
+    def resolve(client: httpx.Client, url: str) -> list[Document]:
+        if not session_cookie(env):
+            raise GatedError(
+                f"{site} shows its sales material only to a logged-in user. "
+                + _login_help(site, env)
+            )
+        return _read_overlay(client, _overlay_request(client, url, site), site, env)
+
+    return resolve
+
+
+def _login_help(site: str, env: str) -> str:
+    return (
         f"Log in at {site} in your browser (tick 'Husk mig'), then put the "
         f"cookies for www.{site} in {env} - a Cookie header, the rows copied "
         "from DevTools, or a file holding either."
     )
 
-    def resolve(client: httpx.Client, url: str) -> list[Document]:
-        cookie = session_cookie(env)
-        if not cookie:
-            raise GatedError(
-                f"{site} shows its sales material only to a logged-in user. "
-                + login
-            )
 
-        overlay = client.get(
-            _overlay_request(client, url, site),
-            headers={"Cookie": cookie},
-            follow_redirects=False,
-            timeout=60,
+def _read_overlay(
+    client: httpx.Client, overlay_url: httpx.URL | str, site: str, env: str
+) -> list[Document]:
+    """The documents an overlay lists: one request, with the session in `env`."""
+    overlay = client.get(
+        overlay_url,
+        headers={"Cookie": session_cookie(env) or ""},
+        follow_redirects=False,
+        timeout=60,
+    )
+    _check_rate_limit(overlay, site)
+    if overlay.is_redirect or overlay.status_code in (401, 403):
+        raise GatedError(
+            f"the {site} session in {env} has run out. " + _login_help(site, env)
         )
-        _check_rate_limit(overlay, site)
-        if overlay.is_redirect or overlay.status_code in (401, 403):
-            raise GatedError(f"the {site} session in {env} has run out. " + login)
-        overlay.raise_for_status()
+    overlay.raise_for_status()
 
-        docs: dict[str, str] = {}
-        for link, label in _OVERLAY_DOC_RE.findall(overlay.text):
-            name = html.unescape(re.sub(r"<[^>]+>", "", label)).strip()
-            docs.setdefault(link, name or "dokument")
-        if not docs:
-            raise MaterialError(
-                f"the {site} overlay lists no documents "
-                "(the listing may have none yet, or the overlay changed)"
-            )
-        return [Document(name, link) for link, name in docs.items()]
-
-    return resolve
+    docs: dict[str, str] = {}
+    for link, label in _OVERLAY_DOC_RE.findall(overlay.text):
+        name = html.unescape(re.sub(r"<[^>]+>", "", label)).strip()
+        docs.setdefault(link, name or "dokument")
+    if not docs:
+        raise MaterialError(
+            f"the {site} overlay lists no documents "
+            "(the listing may have none yet, or the overlay changed)"
+        )
+    return [Document(name, link) for link, name in docs.items()]
 
 
 # --------------------------------------------------------------------------
@@ -635,6 +648,11 @@ class Provider:
     # For an agent that lists its documents only to a logged-in user: the
     # address of that list, for the user's own browser to open (see `links`).
     overlay: Callable[[httpx.Client, str], str] | None = None
+    # The environment variable holding a login session for that agent.
+    session_env: str | None = None
+
+    def has_session(self) -> bool:
+        return bool(self.session_env and session_cookie(self.session_env))
 
 
 DIRECT_PROVIDER = Provider("direct link", (), _resolve_direct, direct=True)
@@ -652,9 +670,9 @@ PROVIDERS: list[Provider] = [
         gated=True,
     ),
     Provider("Estate", ("estate.dk",), _logged_in("estate.dk", "FDB_ESTATE_COOKIE"),
-             overlay=_overlay_link("estate.dk")),
+             overlay=_overlay_link("estate.dk"), session_env="FDB_ESTATE_COOKIE"),
     Provider("Nybolig", ("nybolig.dk",), _logged_in("nybolig.dk", "FDB_NYBOLIG_COOKIE"),
-             overlay=_overlay_link("nybolig.dk")),
+             overlay=_overlay_link("nybolig.dk"), session_env="FDB_NYBOLIG_COOKIE"),
 ]
 
 
@@ -755,18 +773,30 @@ def _provider(target: str) -> Provider:
     return provider
 
 
-def _downloaded(client: httpx.Client, provider: Provider, target: str):
-    """Yield each of the listing's documents that exists, read to say what
+def _downloaded(client: httpx.Client, docs: list[Document]):
+    """Yield each of a listing's documents that exists, read to say what
     it is: the label and the order of an agent's links are not trusted to -
     the PDF itself is."""
-    for doc in provider.resolve(client, target):
+    for doc in docs:
         got = _download(client, doc.url)
         if got is not None:
             data, server_name = got
             yield Downloaded(doc, data, server_name, classify(data))
 
 
-def links(target: str, client: httpx.Client | None = None) -> dict:
+def _as_links(client: httpx.Client, docs: list[Document]) -> dict:
+    got = list(_downloaded(client, docs))
+    documents = [{"kind": d.kind, "name": d.doc.name, "url": d.doc.url} for d in got]
+    return {
+        "documents": _distinguish(documents, [d.facts() for d in got]),
+        "overlay": None,
+        "classifier": CLASSIFIER_VERSION,
+    }
+
+
+def links(
+    target: str, client: httpx.Client | None = None, *, session: bool = True
+) -> dict:
     """A home's sales material as links, for the site to show.
 
     `{"documents": [{"kind", "name", "url"}, ...], "overlay": url or None}`.
@@ -774,10 +804,16 @@ def links(target: str, client: httpx.Client | None = None) -> dict:
     its PDF turned out to be (None if unknown) and the agent's label; a kind
     that comes more than once keeps only its newest copy, or, if the copies
     cannot be dated, gets a `detail` on each (see `_distinguish`). Estate
-    and Nybolig list theirs only to a logged-in user, so for them there are
-    no documents but `overlay`: the address of that list, for the user's own
-    browser to open with its own login. It takes one anonymous request and no
-    session, so it can be worked out anywhere.
+    and Nybolig list theirs only to a logged-in user. With a session for them
+    in the environment the documents are read from that list like any other
+    agent's, and `site` names the agent whose login it took. Without one (or
+    with `session=False`) there are no documents but `overlay`: the address of
+    the list, for the user's own browser to open with its own login.
+
+    A session that does not yield the documents also gives the `overlay`, plus
+    `session_error` saying why and `session_over`: True if the session should
+    not be used again now (run out, or rate-limited), and `rate_limited` if
+    the agent should not be asked anything more.
 
     Raises `GatedError` for an agent that gates its material (home) and
     `MaterialError` for an unknown agent or a page that no longer parses.
@@ -787,14 +823,22 @@ def links(target: str, client: httpx.Client | None = None) -> dict:
     client = client or httpx.Client(headers={"User-Agent": USER_AGENT})
     try:
         if provider.overlay is not None:
-            return {"documents": [], "overlay": provider.overlay(client, target)}
-        got = list(_downloaded(client, provider, target))
-        documents = [{"kind": d.kind, "name": d.doc.name, "url": d.doc.url} for d in got]
-        return {
-            "documents": _distinguish(documents, [d.facts() for d in got]),
-            "overlay": None,
-            "classifier": CLASSIFIER_VERSION,
-        }
+            overlay = provider.overlay(client, target)
+            fallback = {"documents": [], "overlay": overlay}
+            if not (session and provider.has_session()):
+                return fallback
+            try:
+                found = _as_links(client, _read_overlay(
+                    client, overlay, provider.domains[0], provider.session_env))
+            except (MaterialError, httpx.HTTPError) as err:
+                return {**fallback, "session_error": str(err),
+                        "session_over": isinstance(err, (GatedError, RateLimitedError)),
+                        "rate_limited": isinstance(err, RateLimitedError)}
+            if not found["documents"]:
+                return {**fallback, "session_error": "none of the documents exist",
+                        "session_over": False}
+            return {**found, "site": provider.name}
+        return _as_links(client, provider.resolve(client, target))
     finally:
         if owns_client:
             client.close()
@@ -829,7 +873,7 @@ def fetch(
         out_dir.mkdir(parents=True, exist_ok=True)
         written: list[Path] = []
         used: set[Path] = set()
-        for got in _downloaded(client, provider, target):
+        for got in _downloaded(client, provider.resolve(client, target)):
             # The label is only consulted for a document its contents do not
             # identify.
             if wanted and not any(
