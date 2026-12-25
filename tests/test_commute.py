@@ -68,9 +68,10 @@ def feed(path, stops=None, trips=None):
 def loaded(tmp_path):
     with zipfile.ZipFile(feed(tmp_path / "feed.zip")) as zf:
         f = commute.load(zf, DAY, T("08:30"))
-    hops = commute.latest_departures(
-        f.stops, f.connections, commute.footpaths(f.stops),
-        (WORK["lat"], WORK["lon"]), T("08:30"))
+    # One ride, then two: enough for the one change in this timetable.
+    args = (f.stops, f.connections, commute.footpaths(f.stops),
+            (WORK["lat"], WORK["lon"]), T("08:30"))
+    hops = commute.latest_departures(*args, commute.latest_departures(*args))
     return f, hops
 
 
@@ -131,6 +132,119 @@ def test_when_two_journeys_take_as_long_the_one_with_fewer_changes_wins(tmp_path
     })
     j = t.journey(55.6, 12.3, WORK)
     assert [leg[1] for leg in j["legs"] if leg[0] == "ride"] == ["RE"]
+
+
+# A home with a bus stop at the door that runs to the station, and the
+# station itself due north of it, near enough to walk.
+HOME = (55.60, 12.30)
+
+
+def feeder_table(tmp_path, station_m, bus_leaves="07:24"):
+    stops = {
+        "B": (HOME[0] + 0.0009, HOME[1]),               # 100 m north
+        "S": (HOME[0] + station_m / 111_320, HOME[1]),
+        "W2": (55.7005, 12.5002),
+    }
+    return table_for(tmp_path, stops, {
+        "hop": ("daily", "21", "3", [("B", bus_leaves, 0, 0), ("S", "07:27", 0, 0)]),
+        "train": ("daily", "C", "109", [("S", "07:30", 0, 0), ("W2", "08:10", 0, 0)]),
+    })
+
+
+def rides(j):
+    return [leg[1] for leg in j["legs"] if leg[0] == "ride"]
+
+
+def test_a_bus_hop_to_the_station_loses_to_the_walk_unless_it_saves_ten_minutes(tmp_path):
+    # 700 m is an 11 minute walk along the streets; the bus leaves 4 later.
+    near = feeder_table(tmp_path, 700)
+    j = near.journey(*HOME, WORK)
+    assert rides(j) == ["C"]
+    assert [leg[0] for leg in j["legs"]][:2] == ["walk", "ride"]
+
+
+def test_a_bus_hop_beats_cycling_to_the_station_when_quicker(tmp_path):
+    # Both are one change - bike to train, bus to train - so time decides:
+    # 2 km is 11 minutes on the bike, and the bus leaves 4 minutes later.
+    far = feeder_table(tmp_path, 2000)
+    assert rides(far.journey(*HOME, WORK)) == ["21", "C"]
+
+
+def test_walking_distance_is_measured_along_the_streets(tmp_path):
+    # 900 m as the crow flies is 1.17 km of streets: cycled, not walked.
+    t = feeder_table(tmp_path, 900, bus_leaves="07:00")
+    assert t.journey(*HOME, WORK)["legs"][0][0] == "bike"
+
+
+def test_an_ordinary_bus_stop_is_still_walked_to_up_to_one_and_a_half_km(tmp_path):
+    # 1.1 km of streets: past walking to a station, but a 21 can't be cycled to.
+    stops = {"B": (HOME[0] + 850 / 111_320, HOME[1]), "W2": (55.7005, 12.5002)}
+    t = table_for(tmp_path, stops, {
+        "bus": ("daily", "21", "3", [("B", "07:20", 0, 0), ("W2", "08:10", 0, 0)]),
+    })
+    assert [leg[0] for leg in t.journey(*HOME, WORK)["legs"]] == ["walk", "ride", "walk"]
+
+
+def test_a_station_beyond_walking_distance_is_cycled_to(tmp_path):
+    # The bus to the station leaves too early to be worth it.
+    t = feeder_table(tmp_path, 3000, bus_leaves="07:00")
+    j = t.journey(*HOME, WORK)
+    assert [leg[0] for leg in j["legs"]] == ["bike", "ride", "walk"]
+    assert j["legs"][0][1] == round(commute.bike_s(3000))
+    assert j["leave"] == T("07:30") - j["legs"][0][1]
+
+
+def bus_2km_away(tmp_path, line):
+    stops = {"B": (HOME[0] + 0.018, HOME[1]), "W2": (55.7005, 12.5002)}
+    return table_for(tmp_path, stops, {
+        "bus": ("daily", line, "3", [("B", "07:20", 0, 0), ("W2", "08:10", 0, 0)]),
+    })
+
+
+def test_a_bus_stop_beyond_walking_distance_is_not_cycled_to(tmp_path):
+    assert bus_2km_away(tmp_path, "21").journey(*HOME, WORK) is None
+
+
+@pytest.mark.parametrize("line", ["400S", "40E"])
+def test_an_s_or_e_bus_beyond_walking_distance_is_cycled_to(tmp_path, line):
+    j = bus_2km_away(tmp_path, line).journey(*HOME, WORK)
+    assert [leg[0] for leg in j["legs"]] == ["bike", "ride", "walk"]
+
+
+# From S: the RE straight there, or the A and B with a change at H.
+CHANGE_STOPS = {**RACE_STOPS, "H": (55.65, 12.40)}
+
+
+def change_or_not(tmp_path, b_arrives):
+    return table_for(tmp_path, CHANGE_STOPS, {
+        "direct": ("daily", "RE", "2", [("S", "07:30", 0, 0), ("W1", "08:15", 0, 0)]),
+        "first": ("daily", "A", "109", [("S", "07:35", 0, 0), ("H", "07:50", 0, 0)]),
+        "second": ("daily", "B", "109", [("H", "07:55", 0, 0), ("W2", b_arrives, 0, 0)]),
+    })
+
+
+def test_a_direct_journey_beats_one_with_a_change_that_saves_minutes(tmp_path):
+    # The change is 8 minutes quicker: not worth a missed connection.
+    t = change_or_not(tmp_path, "08:12")
+    assert rides(t.journey(*RACE_STOPS["S"], WORK)) == ["RE"]
+
+
+def test_a_change_is_taken_when_it_saves_more_than_ten_minutes(tmp_path):
+    t = change_or_not(tmp_path, "08:05")      # 15 minutes quicker
+    assert rides(t.journey(*RACE_STOPS["S"], WORK)) == ["A", "B"]
+
+
+def test_cycling_the_whole_way_beats_cycling_to_a_one_stop_ride(tmp_path):
+    """Lautrupbjerg from Ballerup: 9 minutes on the bike, a minute on the
+    40E and a walk. Nobody gets off the bike for one stop."""
+    home = (WORK["lat"] - 0.03, WORK["lon"])                  # 3.3 km south
+    stops = {"B": (home[0] + 0.0225, home[1]), "W2": (55.7005, 12.5002)}
+    t = table_for(tmp_path, stops, {
+        "40E": ("daily", "40E", "3", [("B", "08:24", 0, 0), ("W2", "08:25", 0, 0)]),
+    })
+    j = t.journey(*home, WORK)
+    assert [leg[0] for leg in j["legs"]] == ["bike"]
+    assert j["arrive"] - j["leave"] == round(commute.bike_s(commute.distance_m(*home, WORK["lat"], WORK["lon"])))
 
 
 def test_a_change_is_made_when_there_is_time_for_it(hops):
@@ -243,9 +357,9 @@ def test_the_minutes_run_from_leaving_home_to_arriving_at_work(table):
 
 
 def test_a_home_near_enough_walks_the_whole_way(table):
-    j = table.journey(55.709, 12.50, WORK)      # 1 km north of work
+    j = table.journey(55.706, 12.50, WORK)      # 670 m north: 870 m of streets
     assert [leg[0] for leg in j["legs"]] == ["walk"]
-    assert j["arrive"] - j["leave"] == pytest.approx(commute.walk_s(1001), abs=5)
+    assert j["arrive"] - j["leave"] == pytest.approx(commute.walk_s(668), abs=5)
 
 
 def test_a_home_with_no_stop_in_reach_has_no_journey(table):

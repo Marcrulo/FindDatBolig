@@ -1260,6 +1260,7 @@ async function loadHousingAreas() {
 /* ---------- the commute on the map ---------- */
 
 /* While a house is open, both of its journeys are on the map: walks dotted,
+   a ride to the station by bike in the cycling colour,
    rides in their line's colour on a white casing so a yellow bus still reads
    against the pale map, buses a size thinner than rail, and a chip on each
    leg saying what it is.
@@ -1387,6 +1388,25 @@ function drawRoutes(l, trips) {
           if (!streets || !routeLayer.hasLayer(line)) return;
           line.setLatLngs(streets);
           if (label) label.setLatLng(midPoint(streets));
+        });
+        continue;
+      }
+      if (leg[0] === "bike") {
+        const [, seconds, path] = leg;
+        const colour = commuteMode("bike").colour;
+        const casing = L.polyline(path, {
+          color: "#fff", weight: 8, opacity: 0.95, interactive: false, ...ON_ROUTE,
+        }).addTo(routeLayer);
+        const line = L.polyline(path, {
+          color: colour, weight: 4, interactive: false, ...ON_ROUTE,
+        }).addTo(routeLayer);
+        const label = chip(midPoint(path), `${glyph(BIKE_GLYPH, 12)}${duration(seconds)}`,
+                           `background:${colour};color:#fff;fill:currentColor`).addTo(routeLayer);
+        routeVia("bike", path[0], path[path.length - 1]).then(r => {
+          if (!r || !routeLayer.hasLayer(line)) return;
+          casing.setLatLngs(r.path);
+          line.setLatLngs(r.path);
+          label.setLatLng(midPoint(r.path));
         });
         continue;
       }
@@ -1569,15 +1589,6 @@ function commuteRows(l, commute) {
   }).join("");
 }
 
-/* "08:30" and a 60-minute window as "07:30–08:30": when the journey shown
-   gets you to work. A table from before there was a window says "by". */
-function arrivalWindow(commute) {
-  if (!commute || !commute.arrive_by) return "";
-  if (!commute.window_min) return `by ${commute.arrive_by}`;
-  const [h, m] = commute.arrive_by.split(":").map(Number);
-  return `${clockTime((h * 60 + m - commute.window_min) * 60)}–${commute.arrive_by}`;
-}
-
 const CAR_GLYPH = '<path d="M5.2 4.5h9.6c.7 0 1.3.4 1.6 1.1L17.8 9h.2a1 1 0 0 1 1 1v4.5a1 1 0 0 1-1 1h-.6v1.2a1.3 1.3 0 0 1-2.6 0v-1.2H5.2v1.2a1.3 1.3 0 0 1-2.6 0v-1.2H2a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1h.2l1.4-3.4c.3-.7.9-1.1 1.6-1.1M5.4 6.3 4.3 9h11.4l-1.1-2.7zM4.5 10.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4m11 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4"/>';
 const BIKE_GLYPH = '<g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.6" cy="13.2" r="3.3"/><circle cx="15.4" cy="13.2" r="3.3"/><path d="M4.6 13.2 7.9 7.4h5.5l2 5.8M7.9 7.4l2.7 5.8H4.6M12.4 5.2h2.4"/></g>';
 
@@ -1626,21 +1637,13 @@ function commuteSection(l, commute, modeId = "transit") {
   const mode = commuteMode(modeId);
   const rows = mode.id === "transit" ? commuteRows(l, commute) : directRows(commute);
   if (!rows) return "";
-  const when = arrivalWindow(commute);
-  const heading = mode.id === "transit" ? when : mode.heading;
-  const title = mode.id === "transit"
-    ? `The quickest journey by public transport on a weekday morning${
-      commute.date ? ` (the timetable for ${esc(commute.date)})` : ""} that has you at work ${esc(when)}. Includes the walk at both ends.`
-    : `The quickest route ${esc(mode.heading)}, from OpenStreetMap${
-      mode.id === "car" ? ", on empty roads: it knows nothing of traffic" : ""}.`;
   const toggle = COMMUTE_MODES.map(m => `<button type="button" class="mode${m.id === mode.id ? " on" : ""}"
       data-mode="${m.id}" aria-pressed="${m.id === mode.id}" title="${m.label}" aria-label="${m.label}">${
       glyph(m.glyph, 15)}</button>`).join("");
   return `<div class="commute-head">
-        <h2 class="eyebrow">Commute${heading ? ` · ${esc(heading)}` : ""}</h2>
         <div class="mode-toggle" role="group" aria-label="Commute by">${toggle}</div>
       </div>
-      <div class="proximity" title="${title}">${rows}</div>`;
+      <div class="proximity">${rows}</div>`;
 }
 
 /* The commute block and its routes on the map, for the mode chosen. Its own
@@ -1755,8 +1758,8 @@ function timeline(j) {
   const steps = [];
   let t = j.leave;
   for (const leg of j.legs) {
-    if (leg[0] === "walk") {
-      steps.push({ kind: "walk", start: t, end: t + leg[1] });
+    if (leg[0] === "walk" || leg[0] === "bike") {
+      steps.push({ kind: leg[0], start: t, end: t + leg[1] });
       t += leg[1];
     } else {
       const [, line, mode, colour, from, to, dep, arr] = leg;
@@ -1767,6 +1770,16 @@ function timeline(j) {
   }
   return steps;
 }
+
+/* How far a walk or a ride to the station by bike goes, from its minutes at
+   the speeds the journey was planned with (commute.py): 80 m a minute on
+   foot, 250 by bike after a minute to lock it up. To the nearest 10 m. */
+function legMetres(s) {
+  const secs = s.end - s.start;
+  const m = s.kind === "bike" ? Math.max(0, secs - 60) / 60 * 250 : secs / 60 * 80;
+  return Math.round(m / 10) * 10;
+}
+const legSpan = s => `${duration(s.end - s.start)} / ${metres(legMetres(s))}`;
 
 const MODE_NAMES = {
   s_train: "S-train", metro: "Metro", letbane: "Letbane", train: "Train",
@@ -1790,13 +1803,16 @@ function journeyHtml(j, w) {
       return `<span class="seg ride" style="flex-grow:${grow};background:${esc(s.colour)};color:${inkOn(s.colour)}"
         data-tip="${duration(s.end - s.start)}">${esc(s.line)}</span>`;
     }
+    if (s.kind === "bike") {
+      return `<span class="seg bike" style="flex-grow:${grow}" data-tip="${legSpan(s)}">${glyph(BIKE_GLYPH, 12)}</span>`;
+    }
     return s.kind === "walk"
-      ? `<span class="seg walk" style="flex-grow:${grow}" data-tip="${duration(s.end - s.start)}">${WALKER_SVG}</span>`
+      ? `<span class="seg walk" style="flex-grow:${grow}" data-tip="${legSpan(s)}">${WALKER_SVG}</span>`
       : `<span class="seg wait" style="flex-grow:${grow}" data-tip="${duration(s.end - s.start)}"></span>`;
   }).join("");
 
-  const changes = !rides.length ? "on foot"
-    : rides.length === 1 ? "direct"
+  const changes = !rides.length ? (steps.some(s => s.kind === "bike") ? "by bike" : "on foot")
+    : rides.length === 1 ? ""
     : rides.length === 2 ? "1 change" : `${rides.length - 1} changes`;
 
   const list = steps.map((s, i) => {
@@ -1810,6 +1826,10 @@ function journeyHtml(j, w) {
       return `<li class="step quiet"><span class="t"></span><span class="what">Wait ${duration(s.end - s.start)}</span></li>`;
     }
     const next = steps.slice(i + 1).find(n => n.kind === "ride");
+    if (s.kind === "bike") {
+      return `<li class="step quiet"><span class="t">${i === 0 ? clockTime(s.start) : ""}</span>
+        <span class="what">Cycle ${duration(s.end - s.start)} to ${esc(next ? next.from : w.name)}</span></li>`;
+    }
     const prev = steps.slice(0, i).reverse().find(n => n.kind === "ride");
     // Getting off at Vanløse St. and walking "to Vanløse St." is a change of
     // platform, and should say so.
@@ -1822,7 +1842,7 @@ function journeyHtml(j, w) {
 
   return `<div class="journey-bar">${bar}</div>
     <details class="journey-steps">
-      <summary>Leave ${clockTime(j.leave)} · arrive ${clockTime(j.arrive)} · ${changes}</summary>
+      <summary>Leave ${clockTime(j.leave)} · arrive ${clockTime(j.arrive)}${changes ? ` · ${changes}` : ""}</summary>
       <ol>${list}<li class="step"><span class="t">${clockTime(j.arrive)}</span>
         <span class="what">Arrive at ${esc(w.name)}</span></li></ol>
     </details>`;
@@ -1943,7 +1963,7 @@ function showDetail(caseId) {
           <div><dt>Days listed</dt><dd>${num(l.days_on_market)}</dd></div>
           <div><dt>Price change</dt><dd>${esc(l.price_change_pct ? l.price_change_pct + " %" : "None")}</dd></div>
         </div>
-        <div><dt>Distance to transport</dt><dd title="Nearest S-train, Metro, Letbane or regional train station; buses not counted">${metres(nearestRailM(l))}</dd></div>
+        <div><dt>Distance to station</dt><dd title="Nearest S-train, Metro, Letbane or regional train station; buses not counted">${metres(nearestRailM(l))}</dd></div>
         <div><dt>To motorway</dt><dd>${metres(l.dist_motorway_m)}</dd></div>
         <div><dt>Traffic noise</dt><dd title="dB Lden from the 2022 national mapping: road, rail and Metro/Letbane, whichever is loudest here">${noiseLabel(l.noise_db)}</dd></div>
       </dl>

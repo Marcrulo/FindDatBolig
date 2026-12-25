@@ -59,11 +59,12 @@ const tests = {
     assert.ok(!html.includes("Not by"), html);
   },
 
-  "the section names the deadline and says nothing without workplaces"() {
-    assert.ok(app.commuteSection({ commute_1_min: 5 }, COMMUTE).includes("Commute · 07:30–08:30"));
-    // A table built before there was a window still says what it measured.
-    assert.ok(app.commuteSection({ commute_1_min: 5 }, { ...COMMUTE, window_min: undefined })
-      .includes("Commute · by 08:30"));
+  "the section has no heading, no hover box, and says nothing without workplaces"() {
+    const html = app.commuteSection({ commute_1_min: 5 }, COMMUTE);
+    assert.ok(!html.includes("Commute ·"), html);
+    // The mode buttons keep their labels; nothing else hovers a box.
+    const rest = html.replace(/title="(Public transport|Car|Cycling)"/g, "");
+    assert.ok(!rest.includes("title="), rest);
     assert.strictEqual(app.commuteSection({}, { ...COMMUTE, workplaces: [] }), "");
     assert.strictEqual(app.commuteSection({}, null), "");
   },
@@ -92,6 +93,36 @@ const tests = {
                                  COMMUTE.workplaces[0]);
     assert.ok(html.includes("· on foot"), html);
     assert.ok(html.includes("Walk 20 min to Lautrupbjerg 7"), html);
+  },
+
+  "a ride to the station by bike is its own stretch, bar and steps"() {
+    const j = {
+      leave: T("07:50"), arrive: T("08:29"),
+      legs: [["bike", 600], ...JOURNEY.legs.slice(3)],
+    };
+    assert.deepStrictEqual(app.timeline(j).map(s => s.kind), ["bike", "wait", "ride", "walk"]);
+    const html = app.journeyHtml(j, COMMUTE.workplaces[1]);
+    assert.ok(html.includes('class="seg bike"'), html);
+    assert.ok(html.includes("Cycle 10 min to Nørreport St."), html);
+    // Tapping a walk or bike stretch of the bar says how far, too.
+    assert.ok(html.includes('data-tip="10 min / 2.3 km"'), html);
+    assert.ok(html.includes('data-tip="8 min / 640 m"'), html);
+    app.drawRoutes({ lat: 55.68, lon: 12.55 }, [{
+      ...j, legs: [["bike", 600, [[55.66, 12.53], [55.68, 12.57]]]],
+    }]);
+  },
+
+  "a journey with no change says nothing of changes"() {
+    const html = app.journeyHtml({ ...JOURNEY, legs: JOURNEY.legs.slice(2) }, COMMUTE.workplaces[1]);
+    assert.ok(html.includes("arrive 08:29</summary>"), html);
+    assert.ok(!html.includes("direct"), html);
+  },
+
+  "a home within cycling distance is by bike, not on foot"() {
+    const html = app.journeyHtml({ leave: T("08:10"), arrive: T("08:30"), legs: [["bike", 1200]] },
+                                 COMMUTE.workplaces[0]);
+    assert.ok(html.includes("· by bike"), html);
+    assert.ok(html.includes("Cycle 20 min to Lautrupbjerg 7"), html);
   },
 
   "no journey draws nothing"() {
@@ -143,10 +174,7 @@ const tests = {
     assert.ok(/data-mode="transit" aria-pressed="false"/.test(html), html);
   },
 
-  "each way to work says what it measures in its heading"() {
-    assert.ok(app.commuteSection({ commute_1_min: 5 }, COMMUTE).includes("Commute · 07:30–08:30"));
-    assert.ok(app.commuteSection({}, COMMUTE, "car").includes("Commute · by car"));
-    assert.ok(app.commuteSection({}, COMMUTE, "bike").includes("Commute · by bike"));
+  "an unknown way to work falls back to public transport"() {
     // Something unknown in storage falls back to public transport.
     assert.strictEqual(app.commuteMode("hovercraft").id, "transit");
   },

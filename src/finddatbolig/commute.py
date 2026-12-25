@@ -24,6 +24,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import math
+import re
 import zipfile
 from collections import defaultdict
 from pathlib import Path
@@ -40,10 +41,31 @@ DETOUR = 1.3
 TRANSFER_S = 120
 # How far apart two stops can be and still count as one change.
 FOOTPATH_M = 400
-# How far you would walk to a stop at either end of the journey.
+# How far you would walk to a stop at either end of the journey: as the crow
+# flies at the work end, along the streets (DETOUR) at home, where beyond it
+# a station is cycled to instead.
 ACCESS_M = 1500
-# Close enough to walk the whole way rather than take anything.
-WALK_ONLY_M = 2500
+# A rail station or S or E bus further off than this along the streets is
+# cycled to rather than walked to - up to BIKE_M. The same goes for work.
+WALK_M = 1000
+BIKE_M = 5000
+# 15 km/h, the usual figure for a commute by bike.
+BIKE_M_PER_MIN = 250.0
+# Locking the bike up and getting to the platform.
+BIKE_PARK_S = 60
+# What counts as a station worth cycling to: rail, and the S and E buses
+# (400S, 40E), which stop rarely and run far.
+RAIL_MODES = {"s_train", "metro", "letbane", "train"}
+EXPRESS_BUS = re.compile(r"\d+[SE]")
+# Close enough to cycle the whole way rather than cycle to a station and
+# change. Nearer than WALK_M, the whole way is walked instead.
+BIKE_ONLY_M = 6000
+# What a change costs when choosing between journeys - from one vehicle to
+# another, or from the bike onto one. A journey with a change is only taken
+# if it is this much quicker than one without: when one vehicle runs late
+# the connection is gone, and the minutes won with it. Taken from the rank
+# only: the times shown are the real ones.
+CHANGE_PENALTY_S = 600
 # Nothing departing earlier than this before ARRIVE_BY is looked at. A commute
 # longer than that has no answer, which is different from a long one.
 WINDOW_S = 3 * 3600
@@ -72,6 +94,11 @@ MODE_COLOURS = {
 def walk_s(metres: float) -> float:
     """Seconds to walk a straight-line distance, with the detour put back."""
     return metres * DETOUR / WALK_M_PER_MIN * 60
+
+
+def bike_s(metres: float) -> float:
+    """Seconds to cycle a straight-line distance and lock up at the end."""
+    return metres * DETOUR / BIKE_M_PER_MIN * 60 + BIKE_PARK_S
 
 
 def distance_m(lat: float, lon: float, lat2: float, lon2: float) -> float:
@@ -263,9 +290,15 @@ def latest_departures(
     paths: dict[str, list],
     target: tuple[float, float],
     arrive_by_s: int,
+    onward: dict[str, Hop] | None = None,
 ) -> dict[str, Hop]:
     """For every stop that can make it, the latest departure from it that
     still reaches `target` by `arrive_by_s`, and the hop it starts with.
+
+    Changes are made only onto `onward`: the hops of a scan allowing one
+    ride fewer. With none, every journey found is a single ride. Counting
+    rides this way is what lets a direct journey be kept next to a quicker
+    one with a change, rather than lost to it.
 
     A vehicle can often be left at more than one stop and still get you there
     in time: the 40E from Herlev passes Lautrupbjerg on its way to Borupvang,
@@ -287,6 +320,11 @@ def latest_departures(
         # The door time of a walk depends on when you got off, so it is
         # worked out on arrival: None here.
         finishes[stop].append((arrive_by_s - to_door[stop], None, None))
+    # Anything arriving near an onward hop's stop in time to walk over and
+    # change can take it.
+    for u, hop in (onward or {}).items():
+        for other, walk in paths.get(u, ()):
+            finishes[other].append((hop.dep - walk - TRANSFER_S, hop.door, u))
 
     def best_finish(v: str, arr: int) -> tuple[float, str | None] | None:
         """The earliest door arrival from getting off at v at `arr`, and
@@ -301,7 +339,6 @@ def latest_departures(
         return best
 
     hops: dict[str, Hop] = {}
-    door_at: dict[str, float] = {}
     # Where each useful trip is best got off, and the door time that gives.
     exits: dict[str, tuple[str, int, str | None, float]] = {}
     # Latest departure first; among equal departures the later arrival first,
@@ -318,10 +355,6 @@ def latest_departures(
             continue
         exit_stop, exit_arr, after, door = exits[trip]
         hops[u] = Hop(dep, trip, exit_stop, exit_arr, after, door)
-        door_at[u] = door
-        # Anything arriving near u in time to walk over and change can use it.
-        for other, walk in paths.get(u, ()):
-            finishes[other].append((dep - walk - TRANSFER_S, door, u))
     return hops
 
 
@@ -340,8 +373,9 @@ def fastest(
     target: tuple[float, float],
     arrive_by_s: int,
 ) -> dict[str, Journey]:
-    """For every stop, the quickest journey from it that reaches `target` in
-    the window before `arrive_by_s` - fewest rides first between equals.
+    """For every stop, the best journey from it that reaches `target` in
+    the window before `arrive_by_s`: the quickest, counting each change as
+    CHANGE_PENALTY_S slower - fewest rides first between equals.
 
     One latest-departure scan answers "how late can I leave and still be
     there by D"; leaving as late as possible is not the same as getting there
@@ -350,21 +384,32 @@ def fastest(
     window, and each stop keeps the quickest of the journeys they give it.
     Whatever the quickest journey is, the scan for the first deadline after
     it arrives finds one at most DEADLINE_STEP_S slower.
+
+    Each deadline is scanned once per number of rides allowed, one to
+    MAX_RIDES, each round changing onto the one before: the hop a ride
+    changes onto comes from the round below it.
     """
     best: dict[str, tuple[tuple, Journey]] = {}
     start = arrive_by_s - ARRIVE_WINDOW_MIN * 60
     for deadline in range(arrive_by_s, start - 1, -DEADLINE_STEP_S):
-        hops = latest_departures(stops, connections, paths, target, deadline)
-        for stop, hop in hops.items():
-            rides = [(stop, hop)]
-            while rides[-1][1].next is not None and len(rides) <= MAX_RIDES:
-                after = rides[-1][1].next
-                rides.append((after, hops[after]))
-            if len(rides) > MAX_RIDES or hop.door < start:
-                continue
-            rank = (hop.door - hop.dep, len(rides))
-            if stop not in best or rank < best[stop][0]:
-                best[stop] = (rank, Journey(hop.door, rides))
+        rounds: list[dict[str, Hop]] = []
+        for _ in range(MAX_RIDES):
+            hops = latest_departures(stops, connections, paths, target, deadline,
+                                     rounds[-1] if rounds else None)
+            if rounds and hops == rounds[-1]:
+                break   # one more ride finds nothing new
+            rounds.append(hops)
+            for stop, hop in hops.items():
+                rides, level = [(stop, hop)], len(rounds) - 2
+                while rides[-1][1].next is not None:
+                    after = rides[-1][1].next
+                    rides.append((after, rounds[level][after]))
+                    level -= 1
+                if hop.door < start:
+                    continue
+                rank = (hop.door - hop.dep + CHANGE_PENALTY_S * (len(rides) - 1), len(rides))
+                if stop not in best or rank < best[stop][0]:
+                    best[stop] = (rank, Journey(hop.door, rides))
     return {stop: journey for stop, (_, journey) in best.items()}
 
 
@@ -588,7 +633,17 @@ class CommuteTable:
         None if there is none - fewest rides first between equals, and
         walking the whole way counting as none.
 
-        Times are seconds after midnight. Legs are ["walk", seconds, path] or
+        A rail station or an S or E bus stop within WALK_M along the streets
+        is walked to, and further off, up to BIKE_M, cycled to. Any other
+        stop is walked to, up to ACCESS_M along the streets: it has nowhere
+        to leave a bike. Each change, the bike onto a vehicle among
+        them, counts CHANGE_PENALTY_S slower in the choice, so a journey with
+        one more change wins only when it saves real time. Within WALK_M
+        of work walking the whole way is a journey too, and further out,
+        within BIKE_ONLY_M, cycling the whole way.
+
+        Times are seconds after midnight. Legs are ["walk", seconds, path],
+        ["bike", seconds, path] (to a stop, or all the way) or
         ["ride", line, mode, colour, from, to, departure, arrival, stops,
         route]. A walk's path is its two ends as [lat, lon]; a ride's stops
         are every stop it calls at, as [lat, lon, name], and its route the
@@ -602,31 +657,44 @@ class CommuteTable:
             return None
         w = (workplace["lat"], workplace["lon"])
 
-        best_rank, best_stop = (math.inf, 0), None
+        best_rank, best_stop, by_bike = (math.inf, 0), None, False
         direct = distance_m(lat, lon, *w)
-        if direct <= WALK_ONLY_M:
+        if direct * DETOUR <= WALK_M:
             best_rank = (walk_s(direct), 0)
-        for stop, d in self.index.within(lat, lon, ACCESS_M):
+        elif direct <= BIKE_ONLY_M:
+            best_rank, by_bike = (bike_s(direct), 0), True
+        for stop, d in self.index.within(lat, lon, BIKE_M):
             j = self.stops[stop][3 + slot]
             if j is None:
                 continue
             door, rides = j
-            rank = (door - rides[0][0] + walk_s(d), len(rides))
+            first_line, first_mode = self.lines[rides[0][1]][:2]
+            cyclable = first_mode in RAIL_MODES or (
+                first_mode == "bus" and EXPRESS_BUS.fullmatch(first_line))
+            streets = d * DETOUR
+            if cyclable and streets > WALK_M:
+                bike, access = True, bike_s(d)
+            elif streets <= ACCESS_M:
+                bike, access = False, walk_s(d)
+            else:
+                continue
+            changes = len(rides) - 1 + bike
+            rank = (door - rides[0][0] + access + CHANGE_PENALTY_S * changes, len(rides))
             if rank < best_rank:
-                best_rank, best_stop = rank, stop
+                best_rank, best_stop, by_bike = rank, stop, bike
 
         if best_rank[0] == math.inf:
             return None
         if best_stop is None:
-            walk = round(walk_s(direct))
-            return {"leave": self.arrive_by_s - walk, "arrive": self.arrive_by_s,
-                    "legs": [_walk((lat, lon), w)]}
+            leg = (_bike if by_bike else _walk)((lat, lon), w)
+            return {"leave": self.arrive_by_s - leg[1], "arrive": self.arrive_by_s,
+                    "legs": [leg]}
 
         legs = []
         here = (lat, lon)
         for dep, line, board, exit_stop, arr, pattern in self.stops[best_stop][3 + slot][1]:
             s = self.stops[board]
-            legs.append(_walk(here, (s[0], s[1])))
+            legs.append((_bike if by_bike and not legs else _walk)(here, (s[0], s[1])))
             name, mode, colour = self.lines[line]
             e = self.stops[exit_stop]
             legs.append(["ride", name, mode, colour, s[2], e[2], dep, arr,
@@ -637,7 +705,7 @@ class CommuteTable:
         # A walk of no distance is a change on the spot, not a leg.
         legs = stay_on([leg for leg in legs if not (leg[0] == "walk" and leg[1] < 30)])
         first_dep = next(leg[6] for leg in legs if leg[0] == "ride")
-        lead_walk = legs[0][1] if legs[0][0] == "walk" else 0
+        lead_walk = legs[0][1] if legs[0][0] in ("walk", "bike") else 0
         tail_walk = legs[-1][1] if legs[-1][0] == "walk" else 0
         return {"leave": first_dep - lead_walk, "arrive": arr + tail_walk, "legs": legs}
 
@@ -688,6 +756,10 @@ def stay_on(legs: list) -> list:
 def _point(p) -> list[float]:
     # Five places is a metre: as fine as a line on a map is ever drawn.
     return [round(p[0], 5), round(p[1], 5)]
+
+
+def _bike(a, b) -> list:
+    return ["bike", round(bike_s(distance_m(*a[:2], *b[:2]))), [_point(a), _point(b)]]
 
 
 def _walk(a, b) -> list:

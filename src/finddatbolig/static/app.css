@@ -755,6 +755,9 @@ tbody tr:hover { background: var(--panel-2); }
   fill: currentColor;
 }
 .journey-bar .walk svg { background: var(--panel); border-radius: 2px; }
+/* Cycling to the station: the cycling colour of the car/bike toggle. */
+.journey-bar .bike { background: #1f9d55; color: #fff; border-radius: 3px; min-width: 18px; }
+.journey-bar .bike svg { display: block; }
 .journey-bar .wait { border-bottom: 2px dotted var(--edge); height: 11px; align-self: start; }
 
 .journey-bar .seg[data-tip] { cursor: default; }
